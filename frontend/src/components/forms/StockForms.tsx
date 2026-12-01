@@ -1,0 +1,180 @@
+import { useForm } from 'react-hook-form'
+import { Button } from '@/components/ui/button'
+import { Dialog } from '@/components/ui/dialog'
+import { Field, Input, Select, Textarea } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
+import { useFarm } from '@/context/farm'
+import { useBatches, useSave, useStockItems } from '@/hooks/api'
+import { isoToday, money, num } from '@/lib/format'
+import { STOCK_CATEGORIES } from '@/lib/labels'
+import type { StockItem } from '@/lib/types'
+import { clean, handleApiError } from './util'
+
+export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onOpenChange: (o: boolean) => void; item?: StockItem }) {
+  const { farmId, currency } = useFarm()
+  const save = useSave<Record<string, unknown>>('stock-items', { id: item?.id, invalidate: ['stock-movements'], success: item ? 'Article mis à jour' : 'Article créé' })
+  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
+    values: item
+      ? { name: item.name, category: item.category, unit: item.unit, reorder_level: item.reorder_level, supplier: item.supplier, notes: item.notes, is_active: item.is_active, initial_quantity: '', initial_unit_cost: '' }
+      : { name: '', category: 'feed', unit: 'kg', reorder_level: '0', supplier: '', notes: '', is_active: true, initial_quantity: '', initial_unit_cost: '' },
+  })
+  const submit = handleSubmit(async (v) => {
+    try {
+      const body: Record<string, unknown> = clean({ ...v, farm: farmId }, ['initial_quantity', 'initial_unit_cost'])
+      if (item || !body.initial_quantity) {
+        delete body.initial_quantity
+        delete body.initial_unit_cost
+      }
+      await save.mutateAsync(body)
+      onOpenChange(false)
+    } catch (e) {
+      handleApiError(e, setError, ['name', 'category', 'unit', 'reorder_level', 'supplier', 'initial_quantity', 'initial_unit_cost'])
+    }
+  })
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={item ? `Modifier ${item.name}` : 'Nouvel article'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>Annuler</Button>
+          <Button onClick={submit} loading={isSubmitting}>Enregistrer</Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Désignation" error={errors.name?.message} className="sm:col-span-2" required>
+          <Input {...register('name', { required: 'Requis' })} aria-invalid={!!errors.name} />
+        </Field>
+        <Field label="Catégorie">
+          <Select {...register('category')}>
+            {STOCK_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </Select>
+        </Field>
+        <Field label="Unité" hint="kg, L, sac, dose, flacon…">
+          <Input {...register('unit', { required: true })} />
+        </Field>
+        <Field label="Seuil d’alerte" error={errors.reorder_level?.message} hint="Alerte quand le stock passe sous ce niveau">
+          <Input type="number" min={0} step="0.001" {...register('reorder_level')} />
+        </Field>
+        <Field label="Fournisseur habituel">
+          <Input {...register('supplier')} />
+        </Field>
+        {!item && (
+          <>
+            <Field label="Stock initial" error={errors.initial_quantity?.message}>
+              <Input type="number" min={0} step="0.001" {...register('initial_quantity')} />
+            </Field>
+            <Field label={`Coût unitaire (${currency})`} error={errors.initial_unit_cost?.message}>
+              <Input type="number" min={0} step="0.0001" {...register('initial_unit_cost')} />
+            </Field>
+          </>
+        )}
+        <Field label="Notes" className="sm:col-span-2">
+          <Textarea rows={2} {...register('notes')} />
+        </Field>
+        {item && (
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="size-4 accent-[hsl(var(--primary))]" {...register('is_active')} /> Article actif
+          </label>
+        )}
+      </form>
+    </Dialog>
+  )
+}
+
+type Kind = 'in' | 'out' | 'loss' | 'adjustment'
+
+export function MovementForm({ open, onOpenChange, itemId, defaultKind = 'in' }: { open: boolean; onOpenChange: (o: boolean) => void; itemId?: string; defaultKind?: Kind }) {
+  const { currency } = useFarm()
+  const { data: items = [] } = useStockItems({ is_active: true })
+  const { data: batches = [] } = useBatches({ status: 'active' })
+  const save = useSave<Record<string, unknown>>('stock-movements', { invalidate: ['stock-items', 'transactions'], success: 'Mouvement enregistré' })
+  const { register, handleSubmit, watch, setValue, setError, formState: { errors, isSubmitting } } = useForm({
+    values: { kind: defaultKind as Kind, item: itemId ?? '', date: isoToday(), quantity: '', unit_cost: '', batch: '', reference: '', reason: '', record_expense: true },
+  })
+  const kind = watch('kind')
+  const item = items.find((i) => i.id === watch('item'))
+  const qty = Number(watch('quantity') || 0)
+  const cost = Number(watch('unit_cost') || 0)
+
+  const submit = handleSubmit(async (v) => {
+    try {
+      const body = clean({ ...v, record_expense: v.kind === 'in' && v.record_expense && !!v.unit_cost }, ['unit_cost', 'batch'])
+      await save.mutateAsync(body)
+      onOpenChange(false)
+    } catch (e) {
+      handleApiError(e, setError, ['item', 'date', 'quantity', 'unit_cost', 'batch', 'reference', 'reason'])
+    }
+  })
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Mouvement de stock"
+      description="Les mouvements forment un journal immuable ; une erreur se corrige par annulation."
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>Annuler</Button>
+          <Button onClick={submit} loading={isSubmitting}>Enregistrer</Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <Segmented
+            value={kind}
+            onChange={(v) => setValue('kind', v)}
+            options={[
+              { value: 'in', label: 'Entrée' },
+              { value: 'out', label: 'Sortie' },
+              { value: 'loss', label: 'Perte' },
+              { value: 'adjustment', label: 'Inventaire' },
+            ]}
+          />
+        </div>
+        <Field label="Article" error={errors.item?.message} className="sm:col-span-2" required>
+          <Select {...register('item', { required: 'Requis' })} aria-invalid={!!errors.item}>
+            <option value="">Sélectionner…</option>
+            {items.map((i) => <option key={i.id} value={i.id}>{i.name} — {num(i.quantity, 2)} {i.unit}</option>)}
+          </Select>
+        </Field>
+        <Field label="Date" required>
+          <Input type="date" {...register('date', { required: true })} />
+        </Field>
+        <Field label={kind === 'adjustment' ? 'Quantité comptée' : 'Quantité'} error={errors.quantity?.message} required>
+          <Input type="number" min={0} step="0.001" inputMode="decimal" {...register('quantity', { required: 'Requis' })} aria-invalid={!!errors.quantity} suffix={item?.unit} />
+        </Field>
+        {kind === 'in' && (
+          <>
+            <Field label={`Prix unitaire (${currency})`} error={errors.unit_cost?.message}>
+              <Input type="number" min={0} step="0.0001" inputMode="decimal" {...register('unit_cost')} />
+            </Field>
+            <Field label="Référence (BL, facture)">
+              <Input {...register('reference')} />
+            </Field>
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-3 text-sm sm:col-span-2">
+              <span className="flex items-center gap-2">
+                <input type="checkbox" className="size-4 accent-[hsl(var(--primary))]" {...register('record_expense')} />
+                Enregistrer la dépense en finances
+              </span>
+              {qty > 0 && cost > 0 && <strong className="tabular">{money(qty * cost, currency, 2)}</strong>}
+            </label>
+          </>
+        )}
+        {kind === 'out' && (
+          <Field label="Affecter à un lot" hint="Le coût sera imputé au lot">
+            <Select {...register('batch')}>
+              <option value="">Aucun</option>
+              {batches.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}
+            </Select>
+          </Field>
+        )}
+        <Field label="Motif" className={kind === 'out' ? '' : 'sm:col-span-2'}>
+          <Input {...register('reason')} />
+        </Field>
+      </form>
+    </Dialog>
+  )
+}

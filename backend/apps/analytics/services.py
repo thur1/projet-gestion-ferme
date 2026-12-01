@@ -21,6 +21,12 @@ def _f(value, digits: int = 2):
     return round(float(value), digits)
 
 
+def fr_num(value) -> str:
+    """Nombre au format français (virgule décimale, espace des milliers)."""
+    text = f"{float(value):,.2f}".rstrip("0").rstrip(".")
+    return text.replace(",", "\u202f").replace(".", ",")
+
+
 def _pct(num, den, digits: int = 2):
     return round(float(num) / float(den) * 100, digits) if den else None
 
@@ -255,7 +261,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
                                          quantity__lte=F("reorder_level")):
         level = "critical" if item.quantity <= 0 else "warning"
         add(level, "stock", f"Stock bas : {item.name}",
-            f"{item.quantity.normalize():f} {item.unit} restant(s) — seuil {item.reorder_level.normalize():f}",
+            f"{fr_num(item.quantity)} {item.unit} restant(s) — seuil {fr_num(item.reorder_level)}",
             "/stocks")
 
     for ev in HealthEvent.objects.filter(farm=farm, status=HealthEvent.Status.DONE, withdrawal_days__gt=0,

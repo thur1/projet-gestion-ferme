@@ -1,0 +1,186 @@
+import { Egg, HeartCrack, Milk, Scale, Wheat } from 'lucide-react'
+import { useEffect } from 'react'
+import { useForm } from 'react-hook-form'
+import { Button } from '@/components/ui/button'
+import { Dialog } from '@/components/ui/dialog'
+import { Field, Input, Select, Textarea } from '@/components/ui/input'
+import { useSave, useStockItems } from '@/hooks/api'
+import { date as formatDate, isoToday, num } from '@/lib/format'
+import type { Batch, DailyLog } from '@/lib/types'
+import { clean, handleApiError } from './util'
+
+interface Values {
+  date: string
+  mortality: number
+  culls: number
+  feed_kg: string
+  feed_item: string
+  water_l: string
+  eggs: number
+  milk_l: string
+  avg_weight_kg: string
+  temperature_c: string
+  notes: string
+}
+
+const FIELDS = ['date', 'mortality', 'culls', 'feed_kg', 'feed_item', 'water_l', 'eggs', 'milk_l', 'avg_weight_kg', 'temperature_c', 'notes']
+
+function empty(date: string, feedItem = ''): Values {
+  return { date, mortality: 0, culls: 0, feed_kg: '', feed_item: feedItem, water_l: '', eggs: 0, milk_l: '', avg_weight_kg: '', temperature_c: '', notes: '' }
+}
+
+function fromLog(log: DailyLog): Values {
+  return {
+    date: log.date, mortality: log.mortality, culls: log.culls, feed_kg: log.feed_kg, feed_item: log.feed_item ?? '',
+    water_l: log.water_l ?? '', eggs: log.eggs, milk_l: log.milk_l === '0.00' ? '' : log.milk_l,
+    avg_weight_kg: log.avg_weight_kg ?? '', temperature_c: log.temperature_c ?? '', notes: log.notes,
+  }
+}
+
+function BigField({ icon: Icon, label, children, error, hint }: { icon: typeof Wheat; label: string; children: React.ReactNode; error?: string; hint?: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface-2/60 p-3.5">
+      <label className="mb-2 flex items-center gap-2 text-[13px] font-medium text-muted">
+        <Icon className="size-4 text-primary" /> {label}
+      </label>
+      {children}
+      {error ? <p className="mt-1.5 text-xs font-medium text-danger">{error}</p> : hint ? <p className="mt-1.5 text-xs text-subtle">{hint}</p> : null}
+    </div>
+  )
+}
+
+export function DailyLogFields({
+  batch,
+  log,
+  previous,
+  defaultFeedItem,
+  onSaved,
+  submitLabel = 'Enregistrer la saisie',
+  date,
+  hideDate,
+}: {
+  batch: Batch
+  log?: DailyLog
+  previous?: DailyLog
+  defaultFeedItem?: string
+  onSaved?: (log: DailyLog) => void
+  submitLabel?: string
+  date?: string
+  hideDate?: boolean
+}) {
+  const { data: feeds = [] } = useStockItems({ is_active: true })
+  const feedItems = feeds.filter((i) => i.category === 'feed' || i.category === 'supplement')
+  const save = useSave<Record<string, unknown>, DailyLog>('daily-logs', {
+    id: log?.id,
+    invalidate: ['batches', 'stock-items', 'stock-movements'],
+    success: log ? 'Saisie modifiée' : `Saisie enregistrée · ${batch.code}`,
+  })
+  const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<Values>({
+    defaultValues: log ? fromLog(log) : empty(date ?? isoToday(), defaultFeedItem),
+  })
+
+  useEffect(() => {
+    reset(log ? fromLog(log) : empty(date ?? isoToday(), defaultFeedItem ?? previous?.feed_item ?? ''))
+  }, [batch.id, log, date, defaultFeedItem, previous?.feed_item, reset])
+
+  const production = batch.species_production
+  const big = 'h-12 text-lg font-semibold'
+
+  const submit = handleSubmit(async (v) => {
+    try {
+      const body = clean(
+        { ...v, batch: batch.id, feed_kg: v.feed_kg || '0', milk_l: v.milk_l || '0', eggs: v.eggs || 0, mortality: v.mortality || 0, culls: v.culls || 0 },
+        ['feed_item', 'water_l', 'avg_weight_kg', 'temperature_c'],
+      )
+      const saved = await save.mutateAsync(body)
+      onSaved?.(saved)
+      if (!log) reset(empty(v.date, v.feed_item))
+    } catch (e) {
+      handleApiError(e, setError, FIELDS)
+    }
+  })
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className={hideDate ? 'flex' : 'grid gap-3 sm:grid-cols-[200px_1fr]'}>
+        {hideDate ? (
+          <input type="hidden" {...register('date')} />
+        ) : (
+          <Field label="Date" error={errors.date?.message}>
+            <Input type="date" max={isoToday()} {...register('date', { required: true })} />
+          </Field>
+        )}
+        <div className="flex flex-1 flex-wrap items-end gap-x-3 text-[13px] text-muted">
+          Effectif présent : <strong className="ml-1 text-fg tabular">{num(batch.current_count)}</strong>
+          {previous && <span className="ml-auto text-xs text-subtle">Dernière saisie : {formatDate(previous.date, 'EEEE d MMMM')}</span>}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <BigField icon={HeartCrack} label="Mortalité" error={errors.mortality?.message} hint={previous ? `Veille : ${previous.mortality}` : undefined}>
+          <Input type="number" min={0} inputMode="numeric" className={big} {...register('mortality', { valueAsNumber: true, min: 0 })} />
+        </BigField>
+        <BigField icon={HeartCrack} label="Réformes / sorties" error={errors.culls?.message}>
+          <Input type="number" min={0} inputMode="numeric" className={big} {...register('culls', { valueAsNumber: true, min: 0 })} />
+        </BigField>
+        <BigField icon={Wheat} label="Aliment (kg)" error={errors.feed_kg?.message} hint={previous ? `Veille : ${num(previous.feed_kg, 1)} kg` : undefined}>
+          <Input type="number" min={0} step="0.1" inputMode="decimal" className={big} {...register('feed_kg')} />
+        </BigField>
+        {production === 'eggs' ? (
+          <BigField icon={Egg} label="Œufs ramassés" error={errors.eggs?.message} hint={previous ? `Veille : ${num(previous.eggs)}` : undefined}>
+            <Input type="number" min={0} inputMode="numeric" className={big} {...register('eggs', { valueAsNumber: true, min: 0 })} />
+          </BigField>
+        ) : production === 'milk' ? (
+          <BigField icon={Milk} label="Lait (L)" error={errors.milk_l?.message} hint={previous ? `Veille : ${num(previous.milk_l, 1)} L` : undefined}>
+            <Input type="number" min={0} step="0.1" inputMode="decimal" className={big} {...register('milk_l')} />
+          </BigField>
+        ) : (
+          <BigField icon={Scale} label="Poids moyen (kg)" error={errors.avg_weight_kg?.message} hint="Si pesée réalisée">
+            <Input type="number" min={0} step="0.001" inputMode="decimal" className={big} {...register('avg_weight_kg')} />
+          </BigField>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Aliment prélevé du stock" error={errors.feed_item?.message} hint="Décrémente automatiquement le stock" className="sm:col-span-1">
+          <Select {...register('feed_item')}>
+            <option value="">Non suivi en stock</option>
+            {feedItems.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name} ({num(i.quantity, 0)} {i.unit})
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Eau consommée" error={errors.water_l?.message}>
+          <Input type="number" min={0} step="0.1" inputMode="decimal" {...register('water_l')} suffix="L" />
+        </Field>
+        <Field label="Température" error={errors.temperature_c?.message}>
+          <Input type="number" step="0.1" inputMode="decimal" {...register('temperature_c')} suffix="°C" />
+        </Field>
+        {(production === 'eggs' || production === 'milk') && (
+          <Field label="Poids moyen (pesée)" error={errors.avg_weight_kg?.message}>
+            <Input type="number" min={0} step="0.001" inputMode="decimal" {...register('avg_weight_kg')} suffix="kg" />
+          </Field>
+        )}
+        <Field label="Observations" className={production === 'eggs' || production === 'milk' ? 'sm:col-span-2' : 'sm:col-span-3'}>
+          <Textarea rows={2} placeholder="Comportement, incident, intervention…" {...register('notes')} />
+        </Field>
+      </div>
+
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" loading={isSubmitting} className="w-full sm:w-auto">
+          {submitLabel}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+export function DailyLogDialog({ open, onOpenChange, batch, log }: { open: boolean; onOpenChange: (o: boolean) => void; batch: Batch; log?: DailyLog }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={log ? `Modifier la saisie du ${log.date}` : `Nouvelle saisie · ${batch.code}`} size="lg">
+      <DailyLogFields batch={batch} log={log} onSaved={() => onOpenChange(false)} />
+    </Dialog>
+  )
+}

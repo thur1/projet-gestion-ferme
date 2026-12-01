@@ -56,6 +56,7 @@ class Command(BaseCommand):
 
         self.main_farm(org)
         self.second_farm(org)
+        self.audit_trail(worker)
         self.stdout.write(self.style.SUCCESS(f"Démo prête : {DEMO_EMAIL} / {DEMO_PASSWORD}"))
 
     # ------------------------------------------------------------------ helpers
@@ -313,3 +314,25 @@ class Command(BaseCommand):
             DailyLog.objects.create(batch=rabbits, date=self.day(d), mortality=self.rng.choice([0, 0, 0, 1]),
                                     feed_kg=q(320 * 0.13), created_by=self.user,
                                     avg_weight_kg=q(0.9 + (35 - d) * 0.036, "0.001") if d % 7 == 0 else None)
+
+    # ----------------------------------------------------------- journal d'audit
+    def audit_trail(self, worker):
+        from datetime import datetime, time
+
+        from apps.core import audit
+        from apps.core.models import AuditLog
+
+        entries = []
+        for log in DailyLog.objects.filter(date__gte=self.day(3)).select_related("batch__farm"):
+            entries.append((worker if log.batch.species.category == "poultry" else self.user, "create", log,
+                            log.batch.farm, log.date))
+        for ev in HealthEvent.objects.filter(date__gte=self.day(12)).select_related("farm"):
+            entries.append((self.user, "create", ev, ev.farm, min(ev.date, self.today)))
+        for b in Batch.objects.filter(status="closed").select_related("farm"):
+            entries.append((self.user, "update", b, b.farm, b.end_date))
+        for user, action, obj, farm, day in entries:
+            audit.record(user=user, action=action, instance=obj, farm=farm,
+                         changes={"status": {"from": "active", "to": "closed"}} if action == "update" else {})
+            moment = time(7 + self.rng.randint(0, 10), self.rng.randint(0, 59))
+            stamp = timezone.make_aware(datetime.combine(day, moment))
+            AuditLog.objects.filter(pk=AuditLog.objects.latest("id").pk).update(timestamp=stamp)
