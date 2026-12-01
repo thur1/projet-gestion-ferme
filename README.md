@@ -18,6 +18,7 @@ reproductif, les stocks et l’économie de chaque lot, avec une saisie terrain 
 | **Finances** | Recettes / dépenses par catégorie et par lot, graphiques mensuels, structure des charges, export |
 | **Équipe & sécurité** | Organisations → fermes, rôles *Propriétaire / Gestionnaire / Opérateur / Lecteur*, invitation de membres, **journal d’audit** de toutes les écritures |
 | **Terrain** | PWA installable, **saisie hors ligne** (file d’attente sur l’appareil, synchronisation automatique au retour du réseau), consultation hors ligne, formulaires en feuille glissante et tableaux en cartes sur mobile |
+| **Assistant IA** | L’éleveur décrit sa ferme en français ; Claude propose bâtiments, lots et stocks, modifiables avant création (optionnel, voir ci-dessous) |
 | **Productivité** | Palette de commandes **⌘K / Ctrl K** (ou `/`) : recherche de lots, navigation, actions rapides, changement de ferme ; parcours de démarrage guidé ; thème clair / sombre |
 
 ## Architecture
@@ -45,7 +46,7 @@ Principes :
 
 ## Démarrage rapide (développement)
 
-Prérequis : [uv](https://docs.astral.sh/uv/) et Node 20+. Inutile d’installer Python : uv télécharge
+Prérequis : [uv](https://docs.astral.sh/uv/) et Node 20.19+ (ou 22.12+). Inutile d’installer Python : uv télécharge
 automatiquement la version requise (3.12) et crée l’environnement virtuel.
 
 Installer uv — Windows (PowerShell) : `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
@@ -55,7 +56,8 @@ Installer uv — Windows (PowerShell) : `powershell -ExecutionPolicy ByPass -c "
 cd backend
 uv sync                               # Python 3.12 + dépendances (verrouillées dans uv.lock)
 uv run python manage.py migrate
-uv run python manage.py seed_demo     # compte de démonstration
+uv run python manage.py seed_demo     # compte de démonstration (prix en €)
+# ou en franc CFA : uv run python manage.py seed_demo --reset --devise XAF
 uv run python manage.py runserver
 ```
 
@@ -71,6 +73,17 @@ Compte de démonstration : **demo@agritrack.fr / Demo2026!** (propriétaire) et 
 même mot de passe). `python manage.py seed_demo --reset` régénère les données.
 
 Documentation interactive de l’API : http://localhost:8000/api/docs/
+
+## Assistant IA (optionnel)
+
+L’assistant de configuration utilise Claude (Anthropic). Il est désactivé tant qu’aucune clé n’est fournie.
+
+1. Créez une clé API sur https://platform.claude.com (usage facturé par Anthropic).
+2. Copiez `backend/.env.example` en `backend/.env` et renseignez `ANTHROPIC_API_KEY=…`.
+3. Redémarrez le backend : le bouton « Assistant IA » devient actif (Lots, Bâtiments, démarrage, palette ⌘K).
+
+La description saisie est envoyée à Claude ; la proposition est validée par le serveur puis créée seulement après
+confirmation. Réservé aux propriétaires et gestionnaires, limité à 30 demandes par heure et par utilisateur.
 
 ## Production (Docker)
 

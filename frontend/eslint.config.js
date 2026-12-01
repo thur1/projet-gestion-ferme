@@ -15,6 +15,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // Le React Compiler n'est pas activé : l'avertissement sur react-hook-form (watch) est sans objet.
+      'react-hooks/incompatible-library': 'off',
     },
   },
 )

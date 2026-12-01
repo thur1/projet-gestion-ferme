@@ -13,7 +13,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-  type TooltipProps,
+  type TooltipContentProps,
 } from 'recharts'
 import { date, num } from '@/lib/format'
 
@@ -36,7 +36,7 @@ export interface Serie {
   axis?: 'left' | 'right'
 }
 
-function ChartTooltip({ active, payload, label, series, xFormat }: TooltipProps<number, string> & { series: Serie[]; xFormat: (v: string) => string }) {
+function ChartTooltip({ active, payload, label, series, xFormat }: Partial<TooltipContentProps<number, string>> & { series: Serie[]; xFormat: (v: string) => string }) {
   if (!active || !payload?.length) return null
   return (
     <div className="min-w-[160px] rounded-xl border border-border bg-surface px-3 py-2.5 text-xs shadow-pop">

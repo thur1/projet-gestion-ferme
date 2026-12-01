@@ -30,6 +30,18 @@ export function money(value: number | string | null | undefined, currency = 'EUR
   }
 }
 
+/** Montant pour un indicateur : format court au-delà du million (ex. 6,98 M FCFA). */
+export function moneyShort(value: number | string | null | undefined, currency = 'EUR'): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (Math.abs(n) < 1_000_000) return money(n, currency)
+  try {
+    return nf({ style: 'currency', currency, notation: 'compact', maximumFractionDigits: 2 }).format(n)
+  } catch {
+    return `${compact(n)} ${currency}`
+  }
+}
+
 /** Symbole usuel d'une devise (ex. XAF → FCFA, EUR → €). */
 export function currencySymbol(code: string): string {
   try {

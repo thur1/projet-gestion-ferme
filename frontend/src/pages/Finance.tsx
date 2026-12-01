@@ -19,7 +19,7 @@ import { useFarm } from '@/context/farm'
 import { useFinanceSummary, useRemove, useTransactions } from '@/hooks/api'
 import { download } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { date, isoToday, money, num } from '@/lib/format'
+import { date, isoToday, money, num, moneyShort } from '@/lib/format'
 import type { Transaction } from '@/lib/types'
 
 const PERIODS = [
@@ -61,9 +61,9 @@ export default function FinancePage() {
         }
       />
       <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Kpi label="Recettes" icon={TrendingUp} value={money(summary?.income, currency)} loading={loadingSummary} />
-        <Kpi label="Dépenses" icon={TrendingDown} value={money(summary?.expense, currency)} loading={loadingSummary} />
-        <Kpi label="Marge" icon={Wallet} value={money(summary?.margin, currency)} hint={marginRate !== null ? `${num(marginRate, 1)} % des recettes` : undefined} loading={loadingSummary} />
+        <Kpi label="Recettes" icon={TrendingUp} value={moneyShort(summary?.income, currency)} loading={loadingSummary} />
+        <Kpi label="Dépenses" icon={TrendingDown} value={moneyShort(summary?.expense, currency)} loading={loadingSummary} />
+        <Kpi label="Marge" icon={Wallet} value={moneyShort(summary?.margin, currency)} hint={marginRate !== null ? `${num(marginRate, 1)} % des recettes` : undefined} loading={loadingSummary} />
         <Kpi label="Opérations" icon={Receipt} value={data.length} loading={isLoading} />
       </div>
       <div className="mb-4 grid gap-4 xl:grid-cols-3">

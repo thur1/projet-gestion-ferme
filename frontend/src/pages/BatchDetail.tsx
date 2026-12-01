@@ -47,7 +47,7 @@ import {
 } from '@/hooks/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { date, money, num, pct } from '@/lib/format'
+import { date, money, num, pct, moneyShort } from '@/lib/format'
 import { CLOSING_REASONS } from '@/lib/labels'
 import type { Batch, BatchPerformance, DailyLog } from '@/lib/types'
 
@@ -57,8 +57,10 @@ function PerformanceCharts({ perf }: { perf: BatchPerformance }) {
   const series = perf.series ?? []
   if (!series.length) return <EmptyState icon={ClipboardPen} title="Pas encore de saisie" description="Les courbes apparaîtront après les premiers relevés." />
   const weights = series.filter((s) => s.avg_weight_kg)
-  let cumul = 0
-  const mortality = series.map((s) => ({ date: s.date, mortality: s.mortality, cumul: (cumul += s.mortality) }))
+  const mortality = series.reduce<{ date: string; mortality: number; cumul: number }[]>(
+    (acc, s) => [...acc, { date: s.date, mortality: s.mortality, cumul: (acc.at(-1)?.cumul ?? 0) + s.mortality }],
+    [],
+  )
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       {perf.production === 'eggs' && (
@@ -384,7 +386,7 @@ export default function BatchDetailPage() {
           <Kpi
             label="Coûts engagés"
             icon={Wallet}
-            value={money(perf.expense, currency)}
+            value={moneyShort(perf.expense, currency)}
             hint={<button className="underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => setTab('economie')}>Marge calculée à la vente · détail</button>}
           />
         ) : (
@@ -392,7 +394,7 @@ export default function BatchDetailPage() {
             label="Marge du lot"
             icon={Wallet}
             loading={!perf}
-            value={money(perf?.margin, currency)}
+            value={moneyShort(perf?.margin, currency)}
             hint={<button className="underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => setTab('economie')}>{perf?.unit_cost ? `${perf.unit_cost.label} : ${money(perf.unit_cost.value, currency, 2)}` : 'Voir le calcul'}</button>}
           />
         )}

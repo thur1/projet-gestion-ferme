@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { api } from '@/lib/api'
 import type { Farm, Paginated, Role } from '@/lib/types'
 
@@ -26,11 +26,8 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   const farms = useMemo(() => data?.results ?? [], [data])
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY))
 
+  // Ferme choisie, ou la première accessible si le choix mémorisé n'existe plus.
   const farm = farms.find((f) => f.id === selected) ?? farms[0] ?? null
-
-  useEffect(() => {
-    if (farm && farm.id !== selected) setSelected(farm.id)
-  }, [farm, selected])
 
   const value = useMemo<FarmState>(
     () => ({

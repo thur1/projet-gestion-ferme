@@ -15,7 +15,7 @@ import { Table, Td, Th, Tr } from '@/components/ui/table'
 import { useFarm } from '@/context/farm'
 import { useRemove, useStockItems, useStockMovements } from '@/hooks/api'
 import { cn } from '@/lib/cn'
-import { date, money, num } from '@/lib/format'
+import { date, money, num, moneyShort } from '@/lib/format'
 import { SPECIES_META, STOCK_CATEGORIES } from '@/lib/labels'
 import type { StockItem } from '@/lib/types'
 
@@ -177,7 +177,7 @@ export default function StockPage() {
         actions={can('worker') && <Button onClick={() => setMove({ open: true, kind: 'in' })}><PackagePlus /> Mouvement</Button>}
       />
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Kpi label="Valeur du stock" icon={Boxes} value={money(value, currency)} loading={isLoading} />
+        <Kpi label="Valeur du stock" icon={Boxes} value={moneyShort(value, currency)} loading={isLoading} />
         <Kpi label="Articles suivis" icon={Package} value={items.length} loading={isLoading} />
         <Kpi label="Sous le seuil" icon={TriangleAlert} value={low.length} hint={low.slice(0, 2).map((i) => i.name).join(', ')} loading={isLoading} />
         <Kpi label="Aliments disponibles" icon={Package} value={num(feedKg / 1000, 1)} unit="t" loading={isLoading} />

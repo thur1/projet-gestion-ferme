@@ -27,7 +27,7 @@ import { useAuth } from '@/context/auth'
 import { useFarm } from '@/context/farm'
 import { useAgenda, useDashboard } from '@/hooks/api'
 import { cn } from '@/lib/cn'
-import { compact, date, delta, money, num, pct } from '@/lib/format'
+import { compact, date, delta, money, num, pct, moneyShort } from '@/lib/format'
 import type { Dashboard } from '@/lib/types'
 
 const METRICS: { key: 'feed_kg' | 'eggs' | 'milk_l' | 'mortality'; label: string; serie: Serie }[] = [
@@ -178,7 +178,7 @@ export default function DashboardPage() {
           label="Recettes − dépenses"
           icon={Wallet}
           loading={loading}
-          value={money(c?.margin, currency)}
+          value={moneyShort(c?.margin, currency)}
           deltaPct={c && p ? delta(c.margin, p.margin) : null}
           hint={c && `Trésorerie de la période · ${money(c.income, currency)} de recettes`}
         />

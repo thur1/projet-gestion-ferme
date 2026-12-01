@@ -30,7 +30,7 @@ export function Kpi({
   const up = (deltaPct ?? 0) >= 0
   const good = goodWhen === 'up' ? up : !up
   return (
-    <Card className={cn('p-4 sm:p-5', className)}>
+    <Card className={cn('min-w-0 p-4 sm:p-5', className)}>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[13px] font-medium text-muted">{label}</span>
         {Icon && (
@@ -42,8 +42,8 @@ export function Kpi({
       {loading ? (
         <Skeleton className="mt-3 h-8 w-28" />
       ) : (
-        <div className="mt-2 flex items-baseline gap-1.5">
-          <span className="text-[26px] font-semibold leading-none tracking-tight tabular">{value}</span>
+        <div className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-1">
+          <span className="min-w-0 break-words text-[22px] font-semibold leading-none tracking-tight tabular sm:text-[26px]">{value}</span>
           {unit && <span className="text-sm font-medium text-subtle">{unit}</span>}
         </div>
       )}
