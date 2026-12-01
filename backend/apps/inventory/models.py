@@ -19,6 +19,13 @@ class StockItem(BaseModel):
     name = models.CharField("article", max_length=120)
     category = models.CharField("catégorie", max_length=12, choices=Category.choices)
     unit = models.CharField("unité", max_length=12, default="kg")
+    target_category = models.CharField(
+        "espèce cible", max_length=10, blank=True, choices=[("", "Toutes espèces")] + [
+            ("poultry", "Volaille"), ("pig", "Porcin"), ("cattle", "Bovin"), ("sheep", "Ovin"), ("goat", "Caprin"),
+            ("rabbit", "Lapin"), ("fish", "Poisson"), ("other", "Autre"),
+        ],
+        help_text="Pour les aliments : espèce à laquelle l'aliment est destiné.",
+    )
     quantity = models.DecimalField("quantité en stock", max_digits=14, decimal_places=3, default=0, editable=False)
     reorder_level = models.DecimalField("seuil d'alerte", max_digits=14, decimal_places=3, default=0)
     avg_unit_cost = models.DecimalField(

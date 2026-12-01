@@ -1,3 +1,5 @@
+import { Plus, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -6,8 +8,10 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useFarm } from '@/context/farm'
 import { useBuildings, useSave, useSpecies } from '@/hooks/api'
 import { isoToday } from '@/lib/format'
-import { SPECIES_META } from '@/lib/labels'
+import { BUILDING_FIT, buildingFits, SPECIES_META } from '@/lib/labels'
+import { num } from '@/lib/format'
 import type { Batch, SpeciesCategory } from '@/lib/types'
+import { BuildingForm } from './BuildingForm'
 import { clean, handleApiError } from './util'
 
 interface Values {
@@ -22,33 +26,59 @@ interface Values {
   initial_avg_weight_kg: string
   target_end_date: string
   notes: string
+  purchase_cost: string
 }
 
-const FIELDS = ['code', 'name', 'species', 'building', 'breed', 'start_date', 'initial_count', 'initial_age_days', 'initial_avg_weight_kg', 'target_end_date', 'notes']
+const FIELDS = ['code', 'name', 'species', 'building', 'breed', 'start_date', 'initial_count', 'initial_age_days', 'initial_avg_weight_kg', 'target_end_date', 'notes', 'purchase_cost']
 
 export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpenChange: (o: boolean) => void; batch?: Batch }) {
-  const { farmId } = useFarm()
+  const { farmId, currency, can } = useFarm()
+  const [newBuilding, setNewBuilding] = useState(false)
+  const [pendingBuilding, setPendingBuilding] = useState<string | null>(null)
   const navigate = useNavigate()
   const { data: species = [] } = useSpecies()
   const { data: buildings = [] } = useBuildings({ is_active: true })
   const save = useSave<Record<string, unknown>, Batch>('batches', { id: batch?.id, success: batch ? 'Lot mis à jour' : 'Lot créé' })
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<Values>({
+  const { register, handleSubmit, setError, watch, setValue, formState: { errors, isSubmitting } } = useForm<Values>({
     values: batch
       ? {
           code: batch.code, name: batch.name, species: batch.species, building: batch.building ?? '', breed: batch.breed,
           start_date: batch.start_date, initial_count: batch.initial_count, initial_age_days: batch.initial_age_days,
           initial_avg_weight_kg: batch.initial_avg_weight_kg ?? '', target_end_date: batch.target_end_date ?? '', notes: batch.notes,
+          purchase_cost: '',
         }
-      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: 0, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '' },
+      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: 0, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '', purchase_cost: '' },
   })
 
   const grouped = Object.entries(
     species.reduce<Record<string, typeof species>>((acc, s) => ((acc[s.category] ??= []).push(s), acc), {}),
   )
 
+  // Sélectionne le bâtiment créé à la volée dès qu'il apparaît dans la liste rechargée.
+  useEffect(() => {
+    if (pendingBuilding && buildings.some((b) => b.id === pendingBuilding)) {
+      setValue('building', pendingBuilding)
+      setPendingBuilding(null)
+    }
+  }, [buildings, pendingBuilding, setValue])
+
+  const category = species.find((sp) => sp.id === watch('species'))?.category
+  const fitting = buildings.filter((b) => buildingFits(b.kind, category))
+  const others = buildings.filter((b) => !buildingFits(b.kind, category))
+  const building = buildings.find((b) => b.id === watch('building'))
+  const free = building ? building.capacity - building.occupancy + (batch?.building === building.id ? batch.current_count : 0) : null
+  const count = Number(watch('initial_count') || 0)
+  const option = (b: (typeof buildings)[number]) => (
+    <option key={b.id} value={b.id}>
+      {b.name} — {num(Math.max(b.capacity - b.occupancy, 0))} place(s) libre(s) sur {num(b.capacity)}
+    </option>
+  )
+
   const submit = handleSubmit(async (v) => {
     try {
-      const res = await save.mutateAsync(clean({ ...v, farm: farmId }, ['building', 'initial_avg_weight_kg', 'target_end_date']))
+      const body: Record<string, unknown> = clean({ ...v, farm: farmId }, ['building', 'initial_avg_weight_kg', 'target_end_date', 'purchase_cost'])
+      if (batch) delete body.purchase_cost
+      const res = await save.mutateAsync(body)
       onOpenChange(false)
       if (!batch) navigate(`/lots/${res.id}`)
     } catch (e) {
@@ -89,15 +119,27 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
             ))}
           </Select>
         </Field>
-        <Field label="Bâtiment" error={errors.building?.message}>
-          <Select {...register('building')}>
-            <option value="">Aucun</option>
-            {buildings.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} — {b.occupancy}/{b.capacity}
-              </option>
-            ))}
-          </Select>
+        <Field
+          label="Bâtiment"
+          error={errors.building?.message}
+          hint={buildings.length === 0 ? 'Aucun bâtiment déclaré pour cette ferme.' : category ? 'Les bâtiments adaptés à l’espèce sont proposés en premier.' : 'Choisissez d’abord l’espèce.'}
+        >
+          <div className="flex gap-2">
+            <div className="min-w-0 flex-1">
+              <Select {...register('building')}>
+                <option value="">Aucun</option>
+                {fitting.length > 0 && (
+                  <optgroup label={category ? `Adaptés : ${SPECIES_META[category].label.toLowerCase()}` : 'Bâtiments'}>{fitting.map(option)}</optgroup>
+                )}
+                {others.length > 0 && <optgroup label="Autres bâtiments">{others.map(option)}</optgroup>}
+              </Select>
+            </div>
+            {can('manager') && (
+              <Button type="button" variant="secondary" size="icon" className="size-10" title="Créer un bâtiment" aria-label="Créer un bâtiment" onClick={() => setNewBuilding(true)}>
+                <Plus />
+              </Button>
+            )}
+          </div>
         </Field>
         <Field label="Race / souche">
           <Input placeholder="Ross 308, Large White…" {...register('breed')} />
@@ -108,6 +150,12 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
         <Field label="Effectif initial" error={errors.initial_count?.message} required>
           <Input type="number" min={1} inputMode="numeric" {...register('initial_count', { valueAsNumber: true, min: { value: 1, message: 'Au moins 1' } })} aria-invalid={!!errors.initial_count} suffix="têtes" />
         </Field>
+        {free !== null && count > free && (
+          <p className="flex items-start gap-2 rounded-xl bg-warning-soft px-3 py-2.5 text-[13px] text-warning sm:col-span-2">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+            {building?.name} n’a que {num(Math.max(free, 0))} place(s) libre(s) : l’effectif saisi dépasse sa capacité.
+          </p>
+        )}
         <Field label="Âge à l’entrée" error={errors.initial_age_days?.message}>
           <Input type="number" min={0} inputMode="numeric" {...register('initial_age_days', { valueAsNumber: true })} suffix="jours" />
         </Field>
@@ -117,10 +165,26 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
         <Field label="Sortie prévue">
           <Input type="date" {...register('target_end_date')} />
         </Field>
+        {!batch && (
+          <Field
+            label={`Coût d’achat des animaux (${currency})`}
+            error={errors.purchase_cost?.message}
+            hint="Montant total payé : enregistré comme dépense du lot et pris en compte dans sa marge."
+            className="sm:col-span-2"
+          >
+            <Input type="number" min={0} step="0.01" inputMode="decimal" placeholder="Optionnel" {...register('purchase_cost')} />
+          </Field>
+        )}
         <Field label="Notes" className="sm:col-span-2">
           <Textarea {...register('notes')} />
         </Field>
       </form>
+      <BuildingForm
+        open={newBuilding}
+        onOpenChange={setNewBuilding}
+        defaultKind={category ? BUILDING_FIT[category][0] : undefined}
+        onSaved={(b) => setPendingBuilding(b.id)}
+      />
     </Dialog>
   )
 }

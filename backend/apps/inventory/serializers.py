@@ -18,8 +18,8 @@ class StockItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StockItem
-        fields = ["id", "farm", "name", "category", "category_label", "unit", "quantity", "reorder_level",
-                  "avg_unit_cost", "stock_value", "is_low", "supplier", "notes", "is_active",
+        fields = ["id", "farm", "name", "category", "category_label", "unit", "target_category", "quantity",
+                  "reorder_level", "avg_unit_cost", "stock_value", "is_low", "supplier", "notes", "is_active",
                   "initial_quantity", "initial_unit_cost", "created_at"]
         read_only_fields = ["quantity", "avg_unit_cost"]
 

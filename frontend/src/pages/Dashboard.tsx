@@ -175,12 +175,12 @@ export default function DashboardPage() {
           <Kpi label="Aliment distribué" icon={Wheat} loading={loading} value={compact(c?.feed_kg)} unit="kg" deltaPct={c && p ? delta(c.feed_kg, p.feed_kg) : null} goodWhen="down" />
         )}
         <Kpi
-          label="Marge de la période"
+          label="Recettes − dépenses"
           icon={Wallet}
           loading={loading}
           value={money(c?.margin, currency)}
           deltaPct={c && p ? delta(c.margin, p.margin) : null}
-          hint={c && `${money(c.income, currency)} de recettes`}
+          hint={c && `Trésorerie de la période · ${money(c.income, currency)} de recettes`}
         />
       </div>
 

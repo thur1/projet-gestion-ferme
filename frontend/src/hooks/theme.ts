@@ -42,12 +42,15 @@ export function useOnline() {
   return online
 }
 
-/** Ouvre un formulaire de création quand l'URL contient ?nouveau=1 (palette de commandes). */
-export function useCreateParam(open: () => void) {
+/**
+ * Ouvre un formulaire de création quand l'URL contient ?nouveau=… (palette de commandes, liens d'aide).
+ * Le gestionnaire renvoie `false` s'il ne traite pas cette valeur : le paramètre reste alors disponible.
+ */
+export function useCreateParam(open: (value: string) => boolean | void) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    if (params.get('nouveau')) {
-      open()
+    const value = params.get('nouveau')
+    if (value && open(value) !== false) {
       params.delete('nouveau')
       const qs = params.toString()
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))

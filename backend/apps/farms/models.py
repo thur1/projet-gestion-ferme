@@ -12,6 +12,7 @@ class Organization(BaseModel):
     currency = models.CharField("devise", max_length=3, default="EUR")
     legal_id = models.CharField("identifiant légal", max_length=60, blank=True)
     address = models.CharField("adresse", max_length=255, blank=True)
+    is_demo = models.BooleanField("données de démonstration", default=False, editable=False)
 
     class Meta:
         verbose_name = "organisation"

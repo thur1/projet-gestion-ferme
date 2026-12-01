@@ -1,11 +1,13 @@
 import { Egg, HeartCrack, Milk, Scale, Wheat } from 'lucide-react'
 import { useEffect } from 'react'
+import { Link } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useSave, useStockItems } from '@/hooks/api'
 import { cn } from '@/lib/cn'
+import { SPECIES_META } from '@/lib/labels'
 import { date as formatDate, isoToday, num } from '@/lib/format'
 import type { Batch, DailyLog } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -72,14 +74,27 @@ export function DailyLogFields({
   stickySubmit?: boolean
 }) {
   const { data: feeds = [] } = useStockItems({ is_active: true })
-  const feedItems = feeds.filter((i) => i.category === 'feed' || i.category === 'supplement')
+  // Aliments : ceux destinés à l'espèce du lot d'abord ; les aliments destinés à une autre espèce sont exclus.
+  const feedItems = feeds.filter(
+    (i) => (i.category === 'feed' || i.category === 'supplement') && (!i.target_category || i.target_category === batch.species_category),
+  )
+  const suited = feedItems.filter((i) => i.target_category === batch.species_category)
+  const generic = feedItems.filter((i) => !i.target_category)
+  const feedOption = (i: (typeof feeds)[number]) => {
+    const kg = i.unit.trim().toLowerCase() === 'kg'
+    return (
+      <option key={i.id} value={i.id} disabled={!kg}>
+        {i.name} — {num(i.quantity, 0)} {i.unit} en stock{!kg ? ' (non décomptable : unité ≠ kg)' : ''}
+      </option>
+    )
+  }
   const save = useSave<Record<string, unknown>, DailyLog>('daily-logs', {
     id: log?.id,
     invalidate: ['batches', 'stock-items', 'stock-movements'],
     success: log ? 'Saisie modifiée' : `Saisie enregistrée · ${batch.code}`,
     offline: { label: (b) => `Saisie ${batch.code} du ${formatDate(String(b.date), 'd MMM')}`, ref: () => batch.id },
   })
-  const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<Values>({
+  const { register, handleSubmit, reset, setError, watch, formState: { errors, isSubmitting } } = useForm<Values>({
     defaultValues: log ? fromLog(log) : empty(date ?? isoToday(), defaultFeedItem),
   })
 
@@ -88,6 +103,8 @@ export function DailyLogFields({
   }, [batch.id, log, date, defaultFeedItem, previous?.feed_item, reset])
 
   const production = batch.species_production
+  const feedKg = Number(watch('feed_kg') || 0)
+  const feedItem = watch('feed_item')
   const big = 'h-12 text-lg font-semibold'
 
   const submit = handleSubmit(async (v) => {
@@ -146,15 +163,32 @@ export function DailyLogFields({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Aliment prélevé du stock" error={errors.feed_item?.message} hint="Décrémente automatiquement le stock" className="sm:col-span-1">
+        <Field
+          label="Aliment prélevé du stock"
+          error={errors.feed_item?.message}
+          className="sm:col-span-1"
+          hint={
+            feedItems.length === 0
+              ? undefined
+              : feedKg > 0 && !feedItem
+                ? 'Sans article choisi, cet aliment n’est ni décompté du stock ni compté dans la marge du lot.'
+                : 'Entre parenthèses : quantité en stock, issue de vos livraisons enregistrées dans Stocks.'
+          }
+        >
           <Select {...register('feed_item')}>
             <option value="">Non suivi en stock</option>
-            {feedItems.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name} ({num(i.quantity, 0)} {i.unit})
-              </option>
-            ))}
+            {suited.length > 0 && (
+              <optgroup label={`Aliments ${SPECIES_META[batch.species_category].label.toLowerCase()}`}>{suited.map(feedOption)}</optgroup>
+            )}
+            {generic.length > 0 && <optgroup label="Autres aliments">{generic.map(feedOption)}</optgroup>}
           </Select>
+          {feedItems.length === 0 && (
+            <p className="text-xs text-subtle">
+              Aucun aliment en stock.{' '}
+              <Link to="/stocks?nouveau=article" className="font-semibold text-primary hover:underline">Ajouter un aliment</Link>{' '}
+              pour décompter automatiquement les quantités distribuées et calculer le coût alimentaire.
+            </p>
+          )}
         </Field>
         <Field label="Eau consommée" error={errors.water_l?.message}>
           <Input type="number" min={0} step="0.1" inputMode="decimal" {...register('water_l')} suffix="L" />

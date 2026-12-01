@@ -9,6 +9,7 @@ from apps.core import audit
 from apps.core.models import AuditLog
 from apps.core.roles import Role
 from apps.core.viewsets import FarmScopedViewSet
+from apps.finance.models import Transaction
 from apps.inventory.services import sync_consumption
 
 from .models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
@@ -36,6 +37,22 @@ class BatchViewSet(FarmScopedViewSet):
     filterset_fields = ["status", "species", "building", "species__category"]
     search_fields = ["code", "name", "breed"]
     ordering_fields = ["start_date", "code", "current_count"]
+
+    def perform_create(self, serializer):
+        purchase_cost = serializer.validated_data.pop("purchase_cost", None)
+        with transaction.atomic():
+            super().perform_create(serializer)
+            batch = serializer.instance
+            if purchase_cost:
+                Transaction.objects.create(
+                    farm=batch.farm, batch=batch, date=batch.start_date, kind=Transaction.Kind.EXPENSE,
+                    category=Transaction.Category.ANIMALS, label=f"Achat des animaux — lot {batch.code}",
+                    amount=purchase_cost, quantity=batch.initial_count, created_by=self.request.user,
+                )
+
+    def perform_update(self, serializer):
+        serializer.validated_data.pop("purchase_cost", None)
+        super().perform_update(serializer)
 
     def get_queryset(self):
         last_log = DailyLog.objects.filter(batch=OuterRef("pk")).order_by("-date").values("date")[:1]

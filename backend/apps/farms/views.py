@@ -43,8 +43,25 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
             raise PermissionDenied("Action réservée aux gestionnaires de l'organisation.")
 
     def perform_update(self, serializer):
-        self._require(serializer.instance, Role.OWNER)
-        serializer.save()
+        org = serializer.instance
+        self._require(org, Role.OWNER)
+        currency = serializer.validated_data.get("currency")
+        if currency and currency.upper() != org.currency and self._has_amounts(org):
+            raise ValidationError({"currency": (
+                "La devise ne peut plus être changée : des montants sont déjà enregistrés et ne seraient pas "
+                "convertis. Créez une nouvelle organisation pour travailler dans une autre devise."
+            )})
+        serializer.save(**({"currency": currency.upper()} if currency else {}))
+
+    @staticmethod
+    def _has_amounts(org) -> bool:
+        from apps.finance.models import Transaction
+        from apps.inventory.models import StockMovement
+
+        return (
+            Transaction.objects.filter(farm__organization=org).exists()
+            or StockMovement.objects.filter(item__farm__organization=org, unit_cost__isnull=False).exists()
+        )
 
     @action(detail=True, methods=["get", "post"])
     def members(self, request, pk=None):

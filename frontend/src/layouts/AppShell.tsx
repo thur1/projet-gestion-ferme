@@ -28,6 +28,7 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { AlertList } from '@/components/alerts'
 import { CommandPaletteProvider, usePalette } from '@/components/command'
+import { DemoBanner } from '@/components/demo-banner'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Logo } from '@/components/logo'
 import { OfflineSync } from '@/components/offline-sync'
@@ -330,6 +331,8 @@ function Shell() {
           )}
         </div>
       </header>
+
+      <DemoBanner />
 
       <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
         <motion.div

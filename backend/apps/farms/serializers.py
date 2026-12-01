@@ -18,8 +18,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Organization
-        fields = ["id", "name", "currency", "legal_id", "address", "role", "farms_count", "members_count",
-                  "created_at"]
+        fields = ["id", "name", "currency", "legal_id", "address", "is_demo", "role", "farms_count",
+                  "members_count", "created_at"]
+        read_only_fields = ["is_demo"]
 
     def get_role(self, obj):
         return getattr(obj, "my_role", None)
@@ -61,14 +62,15 @@ class MemberInviteSerializer(serializers.Serializer):
 class FarmSerializer(serializers.ModelSerializer):
     organization_name = serializers.CharField(source="organization.name", read_only=True)
     currency = serializers.CharField(source="organization.currency", read_only=True)
+    is_demo = serializers.BooleanField(source="organization.is_demo", read_only=True)
     role = serializers.SerializerMethodField()
     buildings_count = serializers.IntegerField(read_only=True)
     active_batches = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Farm
-        fields = ["id", "organization", "organization_name", "currency", "name", "code", "location", "area_ha",
-                  "description", "is_active", "role", "buildings_count", "active_batches", "created_at"]
+        fields = ["id", "organization", "organization_name", "currency", "is_demo", "name", "code", "location",
+                  "area_ha", "description", "is_active", "role", "buildings_count", "active_batches", "created_at"]
 
     def get_role(self, obj):
         roles = self.context.get("roles", {})

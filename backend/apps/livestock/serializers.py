@@ -34,6 +34,10 @@ class BatchSerializer(serializers.ModelSerializer):
     losses = serializers.IntegerField(read_only=True)
     age_days = serializers.SerializerMethodField()
     last_log_date = serializers.DateField(read_only=True)
+    purchase_cost = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=0, required=False, allow_null=True, write_only=True,
+        help_text="Coût total d'achat des animaux : enregistré comme dépense du lot.",
+    )
 
     class Meta:
         model = Batch
@@ -41,7 +45,7 @@ class BatchSerializer(serializers.ModelSerializer):
                   "species_production", "code", "name", "breed", "start_date", "initial_count",
                   "initial_age_days", "initial_avg_weight_kg", "target_end_date", "status", "status_label",
                   "end_date", "closing_reason", "notes", "current_count", "losses", "age_days",
-                  "last_log_date", "created_at"]
+                  "last_log_date", "purchase_cost", "created_at"]
         read_only_fields = ["status", "end_date", "closing_reason"]
 
     def get_age_days(self, obj):
@@ -99,6 +103,11 @@ class DailyLogSerializer(serializers.ModelSerializer):
             ensure_same_farm(batch.farm, feed_item=feed_item)
             if feed_item.category not in {StockItem.Category.FEED, StockItem.Category.SUPPLEMENT}:
                 raise serializers.ValidationError({"feed_item": "Sélectionnez un article de type aliment."})
+            if feed_item.unit.strip().lower() != "kg":
+                raise serializers.ValidationError({
+                    "feed_item": f"« {feed_item.name} » est suivi en {feed_item.unit} : seul un aliment géré en kg "
+                                 "peut être décompté d'une saisie en kg."
+                })
         losses = attrs.get("mortality", 0) + attrs.get("culls", 0)
         if losses:
             current = Batch.objects.with_headcount().get(pk=batch.pk).current_count

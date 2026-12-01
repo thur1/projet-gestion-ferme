@@ -6,21 +6,22 @@ import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
 import { useBatches, useSave, useStockItems } from '@/hooks/api'
 import { isoToday, money, num } from '@/lib/format'
-import { STOCK_CATEGORIES } from '@/lib/labels'
-import type { StockItem } from '@/lib/types'
+import { SPECIES_META, STOCK_CATEGORIES, STOCK_UNITS } from '@/lib/labels'
+import type { SpeciesCategory, StockItem } from '@/lib/types'
 import { clean, handleApiError } from './util'
 
 export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onOpenChange: (o: boolean) => void; item?: StockItem }) {
   const { farmId, currency } = useFarm()
   const save = useSave<Record<string, unknown>>('stock-items', { id: item?.id, invalidate: ['stock-movements'], success: item ? 'Article mis à jour' : 'Article créé' })
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
+  const { register, handleSubmit, setError, watch, formState: { errors, isSubmitting } } = useForm({
     values: item
-      ? { name: item.name, category: item.category, unit: item.unit, reorder_level: item.reorder_level, supplier: item.supplier, notes: item.notes, is_active: item.is_active, initial_quantity: '', initial_unit_cost: '' }
-      : { name: '', category: 'feed', unit: 'kg', reorder_level: '0', supplier: '', notes: '', is_active: true, initial_quantity: '', initial_unit_cost: '' },
+      ? { name: item.name, category: item.category, unit: item.unit, target_category: item.target_category, reorder_level: item.reorder_level, supplier: item.supplier, notes: item.notes, is_active: item.is_active, initial_quantity: '', initial_unit_cost: '' }
+      : { name: '', category: 'feed', unit: 'kg', target_category: '', reorder_level: '0', supplier: '', notes: '', is_active: true, initial_quantity: '', initial_unit_cost: '' },
   })
+  const isFeed = ['feed', 'supplement'].includes(watch('category'))
   const submit = handleSubmit(async (v) => {
     try {
-      const body: Record<string, unknown> = clean({ ...v, farm: farmId }, ['initial_quantity', 'initial_unit_cost'])
+      const body: Record<string, unknown> = clean({ ...v, farm: farmId, target_category: isFeed ? v.target_category : '' }, ['initial_quantity', 'initial_unit_cost'])
       if (item || !body.initial_quantity) {
         delete body.initial_quantity
         delete body.initial_unit_cost
@@ -52,9 +53,23 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
             {STOCK_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </Select>
         </Field>
-        <Field label="Unité" hint="kg, L, sac, dose, flacon…">
-          <Input {...register('unit', { required: true })} />
+        <Field
+          label="Unité de stock"
+          hint={isFeed ? 'En kg, l’aliment est décompté automatiquement des saisies journalières.' : 'Unité dans laquelle vous comptez cet article.'}
+        >
+          <Select {...register('unit', { required: true })}>
+            {STOCK_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+            {item && !STOCK_UNITS.includes(item.unit) && <option value={item.unit}>{item.unit}</option>}
+          </Select>
         </Field>
+        {isFeed && (
+          <Field label="Destiné à" hint="Seuls les aliments de l’espèce du lot (ou « toutes espèces ») sont proposés en saisie.">
+            <Select {...register('target_category')}>
+              <option value="">Toutes espèces</option>
+              {(Object.keys(SPECIES_META) as SpeciesCategory[]).map((c) => <option key={c} value={c}>{SPECIES_META[c].label}</option>)}
+            </Select>
+          </Field>
+        )}
         <Field label="Seuil d’alerte" error={errors.reorder_level?.message} hint="Alerte quand le stock passe sous ce niveau">
           <Input type="number" min={0} step="0.001" {...register('reorder_level')} />
         </Field>
@@ -63,7 +78,7 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
         </Field>
         {!item && (
           <>
-            <Field label="Stock initial" error={errors.initial_quantity?.message}>
+            <Field label="Quantité actuellement en stock" error={errors.initial_quantity?.message} hint="Inventaire de départ ; les livraisons suivantes passent par « Mouvement ».">
               <Input type="number" min={0} step="0.001" {...register('initial_quantity')} />
             </Field>
             <Field label={`Coût unitaire (${currency})`} error={errors.initial_unit_cost?.message}>

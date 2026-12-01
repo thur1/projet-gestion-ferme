@@ -24,6 +24,7 @@ export interface Organization {
   currency: string
   legal_id: string
   address: string
+  is_demo: boolean
   role: Role
   farms_count: number
   members_count: number
@@ -44,6 +45,7 @@ export interface Farm {
   organization: UUID
   organization_name: string
   currency: string
+  is_demo: boolean
   name: string
   code: string
   location: string
@@ -191,6 +193,7 @@ export interface StockItem {
   category: StockCategory
   category_label: string
   unit: string
+  target_category: SpeciesCategory | ''
   quantity: string
   reorder_level: string
   avg_unit_cost: string

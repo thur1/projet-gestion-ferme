@@ -257,7 +257,18 @@ function EconomyTab({ batch, perf }: { batch: Batch; perf?: BatchPerformance }) 
           <div className="flex justify-between"><dt className="text-muted">Marge par tête</dt><dd className="tabular">{money(perf?.margin_per_head, currency, 2)}</dd></div>
           {perf?.unit_cost && <div className="flex justify-between"><dt className="text-muted">{perf.unit_cost.label}</dt><dd className="tabular">{money(perf.unit_cost.value, currency, 3)}</dd></div>}
         </dl>
-        <p className="mt-4 text-xs leading-relaxed text-subtle">Les consommations d’aliments et de produits prélevés du stock sont valorisées au coût moyen pondéré.</p>
+        <div className="mt-5 rounded-xl bg-surface-2 p-3.5 text-xs leading-relaxed text-muted ring-1 ring-border">
+          <p className="font-semibold text-fg">Comment est calculée la marge ?</p>
+          <p className="mt-1">
+            <strong>Marge = recettes − charges directes − consommations de stock.</strong>
+          </p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4">
+            <li><strong>Recettes</strong> : ventes imputées au lot dans Finances.</li>
+            <li><strong>Charges directes</strong> : achat des animaux et dépenses imputées au lot.</li>
+            <li><strong>Consommations</strong> : aliments et produits vétérinaires prélevés du stock lors des saisies et des soins, valorisés au coût moyen d’achat.</li>
+          </ul>
+          <p className="mt-1.5">Tant qu’aucune vente n’est enregistrée, la marge est négative : elle reflète les coûts déjà engagés.</p>
+        </div>
       </Card>
       <Card className="overflow-hidden lg:col-span-2">
         <CardHeader title="Opérations imputées" action={can('manager') && <Button size="sm" onClick={() => setOpen(true)}><Plus /> Opération</Button>} />
@@ -369,7 +380,22 @@ export default function BatchDetailPage() {
         ) : (
           <Kpi label="GMQ · Indice de conso." icon={Scale} loading={!perf} value={perf?.adg_g ? `${num(perf.adg_g)} g` : '—'} unit={perf?.fcr ? `· IC ${num(perf.fcr, 2)}` : undefined} hint={perf?.last_weight_kg ? `Dernier poids ${num(perf.last_weight_kg, 3)} kg` : 'Aucune pesée'} />
         )}
-        <Kpi label="Marge du lot" icon={Wallet} loading={!perf} value={money(perf?.margin, currency)} hint={perf?.unit_cost ? `${perf.unit_cost.label} : ${money(perf.unit_cost.value, currency, 3)}` : perf && `${num(perf.feed_total_kg)} kg d’aliment`} />
+        {perf && perf.income === 0 && batch.status === 'active' ? (
+          <Kpi
+            label="Coûts engagés"
+            icon={Wallet}
+            value={money(perf.expense, currency)}
+            hint={<button className="underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => setTab('economie')}>Marge calculée à la vente · détail</button>}
+          />
+        ) : (
+          <Kpi
+            label="Marge du lot"
+            icon={Wallet}
+            loading={!perf}
+            value={money(perf?.margin, currency)}
+            hint={<button className="underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => setTab('economie')}>{perf?.unit_cost ? `${perf.unit_cost.label} : ${money(perf.unit_cost.value, currency, 2)}` : 'Voir le calcul'}</button>}
+          />
+        )}
       </div>
 
       <div className="mb-4 mt-6 overflow-x-auto">

@@ -15,7 +15,7 @@ export function Onboarding({ hasLogs }: { hasLogs: boolean }) {
     { done: farm.buildings_count > 0, title: 'Déclarer un bâtiment', text: 'Poulailler, porcherie, étable… avec sa capacité.', to: '/batiments?nouveau=1', icon: Building2 },
     { done: farm.active_batches > 0, title: 'Créer un premier lot', text: 'Espèce, effectif et date d’entrée.', to: '/lots?nouveau=1', icon: Layers },
     { done: hasLogs, title: 'Faire la première saisie', text: 'Mortalité, aliment, production du jour.', to: '/saisie', icon: ClipboardPen },
-    { done: items.length > 0, title: 'Référencer vos stocks', text: 'Aliments et produits vétérinaires suivis automatiquement.', to: '/stocks?nouveau=1', icon: Package },
+    { done: items.length > 0, title: 'Référencer vos stocks', text: 'Aliments et produits vétérinaires suivis automatiquement.', to: '/stocks?nouveau=article', icon: Package },
     { done: false, title: 'Inviter votre équipe', text: 'Opérateurs pour la saisie terrain, lecteurs pour le suivi.', to: '/parametres?tab=membres', icon: Users, optional: true },
   ]
   const required = steps.filter((s) => !s.optional)

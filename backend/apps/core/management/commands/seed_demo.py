@@ -18,9 +18,15 @@ from apps.inventory.models import StockItem, StockMovement
 from apps.livestock.models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
 
 User = get_user_model()
+# Conversion des prix de référence (exprimés en euros) ; XOF / XAF : parité fixe 1 € = 655,957 F CFA.
 DEMO_EMAIL = "demo@agritrack.fr"
 DEMO_PASSWORD = "Demo2026!"
 D = Decimal
+
+
+RATES = {
+    "EUR": D("1"), "XOF": D("655.957"), "XAF": D("655.957"), "MAD": D("10.8"), "CHF": D("0.94"), "USD": D("1.08"),
+}
 
 
 def q(value, places="0.01"):
@@ -32,6 +38,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Supprime puis recrée les données de démo.")
+        parser.add_argument(
+            "--devise", default="EUR", choices=sorted(RATES),
+            help="Devise de la démo ; les prix sont convertis (parité fixe pour le franc CFA).",
+        )
 
     @transaction.atomic
     def handle(self, *args, **opts):
@@ -43,13 +53,16 @@ class Command(BaseCommand):
             Organization.objects.filter(memberships__user=existing).delete()
             User.objects.filter(email__in=[DEMO_EMAIL, "operateur@agritrack.fr"]).delete()
 
+        self.currency = opts["devise"]
+        self.fx = RATES[self.currency]
         self.rng = random.Random(42)
         self.today = timezone.localdate()
         self.user = User.objects.create_user(DEMO_EMAIL, DEMO_PASSWORD, first_name="Camille", last_name="Martin")
         worker = User.objects.create_user("operateur@agritrack.fr", DEMO_PASSWORD, first_name="Yanis",
                                           last_name="Robert")
         org = Organization.objects.create(
-            name="GAEC des Trois Chênes", currency="EUR", legal_id="SIRET 812 345 678 00019"
+            name="GAEC des Trois Chênes (démo)", currency=self.currency, legal_id="SIRET 812 345 678 00019",
+            is_demo=True,
         )
         Membership.objects.create(user=self.user, organization=org, role=Role.OWNER)
         Membership.objects.create(user=worker, organization=org, role=Role.WORKER)
@@ -66,11 +79,17 @@ class Command(BaseCommand):
     def sp(self, code):
         return Species.objects.get(code=code)
 
-    def item(self, farm, name, category, unit, reorder, supplier=""):
+    def item(self, farm, name, category, unit, reorder, supplier="", target=""):
         return StockItem.objects.create(farm=farm, name=name, category=category, unit=unit,
-                                        reorder_level=reorder, supplier=supplier)
+                                        reorder_level=reorder, supplier=supplier, target_category=target)
+
+    def money(self, value, places="0.01"):
+        """Convertit un prix de référence (€) dans la devise de la démo."""
+        converted = D(str(value)) * self.fx
+        return converted.quantize(D("1") if self.fx > 100 else D(places))
 
     def buy(self, item, qty, cost, offset, ref=""):
+        cost = self.money(cost, "0.0001")
         mv = stock.create_movement(item=item, kind=StockMovement.Kind.IN, quantity=qty, unit_cost=cost,
                                    date=self.day(offset), reference=ref, user=self.user,
                                    reason="Livraison fournisseur")
@@ -78,13 +97,13 @@ class Command(BaseCommand):
             farm=item.farm, date=mv.date, kind=Transaction.Kind.EXPENSE,
             category=Transaction.Category.HEALTH if item.category in ("medicine", "vaccine")
             else Transaction.Category.FEED,
-            label=f"Achat {item.name}", amount=q(D(qty) * D(str(cost))), quantity=qty, reference=ref,
+            label=f"Achat {item.name}", amount=q(D(qty) * cost), quantity=qty, reference=ref,
             counterparty=item.supplier, stock_movement=mv, created_by=self.user,
         )
 
     def tx(self, farm, offset, kind, category, label, amount, batch=None, counterparty="", quantity=None):
         Transaction.objects.create(farm=farm, batch=batch, date=self.day(offset), kind=kind, category=category,
-                                   label=label, amount=q(amount), counterparty=counterparty, quantity=quantity,
+                                   label=label, amount=self.money(amount), counterparty=counterparty, quantity=quantity,
                                    created_by=self.user)
 
     def log(self, batch, offset, feed_item=None, **values):
@@ -119,12 +138,15 @@ class Command(BaseCommand):
         barn = Building.objects.create(farm=farm, name="Stabulation laitière", code="STAB", kind="barn",
                                        capacity=60, area_m2=D("900"))
 
-        f_start = self.item(farm, "Aliment démarrage poulet", "feed", "kg", 400, "Coop Breizh Aliments")
-        f_grow = self.item(farm, "Aliment croissance poulet", "feed", "kg", 1500, "Coop Breizh Aliments")
-        f_layer = self.item(farm, "Aliment pondeuse", "feed", "kg", 2500, "Coop Breizh Aliments")
-        f_pig = self.item(farm, "Aliment porc croissance", "feed", "kg", 1200, "Porc Nutrition SA")
-        f_sow = self.item(farm, "Aliment truie gestante", "feed", "kg", 300, "Porc Nutrition SA")
-        f_cow = self.item(farm, "Concentré vache laitière", "feed", "kg", 1000, "Coop Breizh Aliments")
+        f_start = self.item(farm, "Aliment démarrage poulet", "feed", "kg", 400, "Coop Breizh Aliments",
+                            target="poultry")
+        f_grow = self.item(farm, "Aliment croissance poulet", "feed", "kg", 1500, "Coop Breizh Aliments",
+                            target="poultry")
+        f_layer = self.item(farm, "Aliment pondeuse", "feed", "kg", 2500, "Coop Breizh Aliments",
+                            target="poultry")
+        f_pig = self.item(farm, "Aliment porc croissance", "feed", "kg", 1200, "Porc Nutrition SA", target="pig")
+        f_sow = self.item(farm, "Aliment truie gestante", "feed", "kg", 300, "Porc Nutrition SA", target="pig")
+        f_cow = self.item(farm, "Concentré vache laitière", "feed", "kg", 1000, "Coop Breizh Aliments", target="cattle")
         v_nd = self.item(farm, "Vaccin Newcastle (1000 doses)", "vaccine", "flacon", 2, "VetoPharma")
         v_gb = self.item(farm, "Vaccin Gumboro (1000 doses)", "vaccine", "flacon", 2, "VetoPharma")
         amox = self.item(farm, "Amoxicilline 50%", "medicine", "kg", D("0.5"), "VetoPharma")
@@ -299,7 +321,7 @@ class Command(BaseCommand):
                                    area_ha=D("12"))
         pond = Building.objects.create(farm=farm, name="Bassin 1", kind="pond", capacity=4000, area_m2=D("800"))
         hutch = Building.objects.create(farm=farm, name="Clapier", kind="hutch", capacity=400)
-        feed = self.item(farm, "Granulés poisson 4 mm", "feed", "kg", 200, "Aqua Feed")
+        feed = self.item(farm, "Granulés poisson 4 mm", "feed", "kg", 200, "Aqua Feed", target="fish")
         self.buy(feed, 1500, "1.10", 50)
         fish = Batch.objects.create(farm=farm, building=pond, species=self.sp("tilapia"), code="TI-01",
                                     start_date=self.day(60), initial_count=3500, initial_avg_weight_kg=D("0.010"),

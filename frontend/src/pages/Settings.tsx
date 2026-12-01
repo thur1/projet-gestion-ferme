@@ -189,7 +189,7 @@ function OrganizationSettings({ org }: { org: Organization }) {
           })}
         >
           <Field label="Raison sociale"><Input disabled={!isOwner} {...register('name')} /></Field>
-          <Field label="Devise" hint="Utilisée pour tous les montants"><Select disabled={!isOwner} {...register('currency')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
+          <Field label="Devise" hint="Modifiable tant qu’aucun montant n’est enregistré (les montants ne sont pas convertis)."><Select disabled={!isOwner} {...register('currency')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
           <Field label="Identifiant légal" hint="SIRET, n° EDE, RCCM…"><Input disabled={!isOwner} {...register('legal_id')} /></Field>
           <Field label="Adresse"><Input disabled={!isOwner} {...register('address')} /></Field>
           {isOwner && <div className="sm:col-span-2"><Button type="submit" loading={formState.isSubmitting}>Enregistrer</Button></div>}

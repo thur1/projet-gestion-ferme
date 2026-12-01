@@ -116,3 +116,22 @@ export const CLOSING_REASONS = [
 ]
 
 export const CURRENCIES = ['EUR', 'XOF', 'XAF', 'MAD', 'TND', 'DZD', 'CHF', 'CAD', 'USD', 'GBP']
+
+/** Types de bâtiments adaptés à chaque catégorie d'espèce (les parcs et « autre » conviennent à tous). */
+export const BUILDING_FIT: Record<SpeciesCategory, BuildingKind[]> = {
+  poultry: ['poultry_house'],
+  pig: ['pigsty'],
+  cattle: ['barn', 'pasture'],
+  sheep: ['sheepfold', 'pasture'],
+  goat: ['sheepfold', 'pasture'],
+  rabbit: ['hutch'],
+  fish: ['pond'],
+  other: [],
+}
+
+export function buildingFits(kind: BuildingKind, category?: SpeciesCategory) {
+  if (!category) return true
+  return kind === 'other' || kind === 'pasture' || BUILDING_FIT[category].includes(kind)
+}
+
+export const STOCK_UNITS = ['kg', 'L', 'sac', 'dose', 'flacon', 'unité', 'balle', 'botte', 'boîte']

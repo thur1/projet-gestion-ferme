@@ -16,7 +16,7 @@ import { useFarm } from '@/context/farm'
 import { useRemove, useStockItems, useStockMovements } from '@/hooks/api'
 import { cn } from '@/lib/cn'
 import { date, money, num } from '@/lib/format'
-import { STOCK_CATEGORIES } from '@/lib/labels'
+import { SPECIES_META, STOCK_CATEGORIES } from '@/lib/labels'
 import type { StockItem } from '@/lib/types'
 
 function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustment') => void }) {
@@ -26,6 +26,13 @@ function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustme
   const [search, setSearch] = useState('')
   const [edit, setEdit] = useState<StockItem | undefined>()
   const [open, setOpen] = useState(false)
+  useCreateParam(
+    useCallback((v: string) => {
+      if (v !== 'article') return false
+      setEdit(undefined)
+      setOpen(true)
+    }, []),
+  )
   const rows = data.filter((i) => (!category || i.category === category) && (!search || i.name.toLowerCase().includes(search.toLowerCase())))
   return (
     <Card className="overflow-hidden">
@@ -39,7 +46,12 @@ function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustme
         {can('manager') && <Button variant="secondary" onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Article</Button>}
       </div>
       {isLoading ? <div className="p-5"><Skeleton className="h-60" /></div> : rows.length === 0 ? (
-        <EmptyState icon={Package} title="Aucun article" description="Référencez aliments, médicaments, vaccins et consommables." />
+        <EmptyState
+          icon={Package}
+          title="Aucun article en stock"
+          description="Référencez vos aliments, médicaments, vaccins et consommables, avec la quantité disponible et leur prix. Les livraisons s’ajoutent ensuite via « Mouvement », et les saisies journalières décomptent l’aliment automatiquement."
+          action={can('manager') && <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Ajouter un article</Button>}
+        />
       ) : (
         <Table>
           <thead><tr><Th>Article</Th><Th>Catégorie</Th><Th align="right">En stock</Th><Th className="w-40">Niveau</Th><Th align="right">Coût moyen</Th><Th align="right">Valeur</Th><Th /></tr></thead>
@@ -52,7 +64,9 @@ function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustme
                 <Tr key={i.id} className={cn(!i.is_active && 'opacity-60')}>
                   <Td>
                     <p className="font-medium">{i.name}</p>
-                    {i.supplier && <p className="text-xs text-muted">{i.supplier}</p>}
+                    <p className="text-xs text-muted">
+                      {[i.target_category && `Pour : ${SPECIES_META[i.target_category].label.toLowerCase()}`, i.supplier].filter(Boolean).join(' · ')}
+                    </p>
                   </Td>
                   <Td className="text-muted">{i.category_label}</Td>
                   <Td align="right" className="font-semibold">
@@ -145,7 +159,12 @@ export default function StockPage() {
   const [tab, setTab] = useState<'items' | 'movements'>('items')
   const [move, setMove] = useState<{ open: boolean; item?: string; kind: 'in' | 'out' | 'adjustment' }>({ open: false, kind: 'in' })
 
-  useCreateParam(useCallback(() => setMove({ open: true, kind: 'in' }), []))
+  useCreateParam(
+    useCallback((v: string) => {
+      if (v === 'article') return false
+      setMove({ open: true, kind: 'in' })
+    }, []),
+  )
   const value = items.reduce((s, i) => s + Number(i.stock_value), 0)
   const low = items.filter((i) => i.is_low)
   const feedKg = items.filter((i) => i.category === 'feed' && i.unit === 'kg').reduce((s, i) => s + Number(i.quantity), 0)

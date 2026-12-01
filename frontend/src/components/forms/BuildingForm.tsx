@@ -8,17 +8,30 @@ import { BUILDING_KINDS } from '@/lib/labels'
 import type { Building } from '@/lib/types'
 import { clean, handleApiError } from './util'
 
-export function BuildingForm({ open, onOpenChange, building }: { open: boolean; onOpenChange: (o: boolean) => void; building?: Building }) {
+export function BuildingForm({
+  open,
+  onOpenChange,
+  building,
+  defaultKind,
+  onSaved,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  building?: Building
+  defaultKind?: Building['kind']
+  onSaved?: (b: Building) => void
+}) {
   const { farmId } = useFarm()
-  const save = useSave<Record<string, unknown>>('buildings', { id: building?.id, success: building ? 'Bâtiment mis à jour' : 'Bâtiment créé' })
+  const save = useSave<Record<string, unknown>, Building>('buildings', { id: building?.id, success: building ? 'Bâtiment mis à jour' : 'Bâtiment créé' })
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
     values: building
       ? { name: building.name, code: building.code, kind: building.kind, capacity: building.capacity, area_m2: building.area_m2 ?? '', notes: building.notes, is_active: building.is_active }
-      : { name: '', code: '', kind: 'poultry_house', capacity: 0, area_m2: '', notes: '', is_active: true },
+      : { name: '', code: '', kind: defaultKind ?? 'poultry_house', capacity: 0, area_m2: '', notes: '', is_active: true },
   })
   const submit = handleSubmit(async (v) => {
     try {
-      await save.mutateAsync(clean({ ...v, farm: farmId }, ['area_m2']))
+      const saved = await save.mutateAsync(clean({ ...v, farm: farmId }, ['area_m2']))
+      onSaved?.(saved)
       onOpenChange(false)
     } catch (e) {
       handleApiError(e, setError, ['name', 'code', 'kind', 'capacity', 'area_m2'])
