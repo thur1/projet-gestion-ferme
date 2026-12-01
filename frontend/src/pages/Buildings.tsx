@@ -1,7 +1,8 @@
-import { Building2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Building2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useCreateParam } from '@/hooks/theme'
 import { BuildingForm } from '@/components/forms/BuildingForm'
+import { useAssistant } from '@/components/assistant'
 import { PageHeader } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ import type { Building } from '@/lib/types'
 
 export default function BuildingsPage() {
   const { can } = useFarm()
+  const assistant = useAssistant()
   const { data = [], isLoading } = useBuildings()
   const [edit, setEdit] = useState<Building | undefined>()
   const [open, setOpen] = useState(false)
@@ -29,7 +31,14 @@ export default function BuildingsPage() {
       <PageHeader
         title="Bâtiments & unités"
         description={data.length ? `${data.length} unité(s) · ${num(occupancy)} têtes pour ${num(capacity)} places (${pct((occupancy / (capacity || 1)) * 100, 0)})` : 'Poulaillers, porcheries, étables, bassins…'}
-        actions={can('manager') && <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Nouveau bâtiment</Button>}
+        actions={
+          can('manager') && (
+            <>
+              <Button variant="secondary" onClick={assistant.open}><Sparkles /> Assistant IA</Button>
+              <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Nouveau bâtiment</Button>
+            </>
+          )
+        }
       />
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}</div>

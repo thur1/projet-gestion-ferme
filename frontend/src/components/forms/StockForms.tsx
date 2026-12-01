@@ -5,7 +5,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
 import { useBatches, useSave, useStockItems } from '@/hooks/api'
-import { isoToday, money, num } from '@/lib/format'
+import { isoToday, money, num, currencySymbol } from '@/lib/format'
 import { SPECIES_META, STOCK_CATEGORIES, STOCK_UNITS } from '@/lib/labels'
 import type { SpeciesCategory, StockItem } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -81,7 +81,7 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
             <Field label="Quantité actuellement en stock" error={errors.initial_quantity?.message} hint="Inventaire de départ ; les livraisons suivantes passent par « Mouvement ».">
               <Input type="number" min={0} step="0.001" {...register('initial_quantity')} />
             </Field>
-            <Field label={`Coût unitaire (${currency})`} error={errors.initial_unit_cost?.message}>
+            <Field label={`Coût unitaire (${currencySymbol(currency)})`} error={errors.initial_unit_cost?.message}>
               <Input type="number" min={0} step="0.0001" {...register('initial_unit_cost')} />
             </Field>
           </>
@@ -163,7 +163,7 @@ export function MovementForm({ open, onOpenChange, itemId, defaultKind = 'in' }:
         </Field>
         {kind === 'in' && (
           <>
-            <Field label={`Prix unitaire (${currency})`} error={errors.unit_cost?.message}>
+            <Field label={`Prix unitaire (${currencySymbol(currency)})`} error={errors.unit_cost?.message}>
               <Input type="number" min={0} step="0.0001" inputMode="decimal" {...register('unit_cost')} />
             </Field>
             <Field label="Référence (BL, facture)">

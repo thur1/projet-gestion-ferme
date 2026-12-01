@@ -15,6 +15,7 @@ dependencies = [
     "gunicorn>=23",
     "psycopg[binary]>=3.2,<4",
     "anthropic>=2.16.0",
+    "python-dotenv>=1.2.4",
 ]
 
 [dependency-groups]

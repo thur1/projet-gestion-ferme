@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Stethoscope,
   Sun,
   Wallet,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
+import { useAssistant } from '@/components/assistant'
 import { SpeciesIcon } from '@/components/species'
 import { useAuth } from '@/context/auth'
 import { useFarm } from '@/context/farm'
@@ -67,6 +69,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const { logout } = useAuth()
   const { dark, toggle } = useTheme()
   const { data: batches = [] } = useBatches()
+  const assistant = useAssistant()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -111,6 +114,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
               <Item value="saisie du jour relevé" icon={ClipboardPen} onSelect={() => run(() => navigate('/saisie'))}>Faire la saisie du jour</Item>
               <Item value="nouvel événement sanitaire vaccin traitement" icon={Stethoscope} onSelect={() => run(() => navigate('/sante?nouveau=1'))}>Enregistrer un soin / vaccin</Item>
               <Item value="mouvement de stock livraison achat" icon={PackagePlus} onSelect={() => run(() => navigate('/stocks?nouveau=1'))}>Mouvement de stock</Item>
+              {can('manager') && <Item value="assistant ia configuration intelligence artificielle" icon={Sparkles} onSelect={() => run(assistant.open)}>Configurer avec l’assistant IA</Item>}
               {can('manager') && <Item value="nouveau lot bande" icon={Plus} onSelect={() => run(() => navigate('/lots?nouveau=1'))}>Créer un lot</Item>}
               {can('manager') && <Item value="nouvelle opération dépense recette" icon={Wallet} onSelect={() => run(() => navigate('/finances?nouveau=1'))}>Nouvelle opération financière</Item>}
             </Command.Group>

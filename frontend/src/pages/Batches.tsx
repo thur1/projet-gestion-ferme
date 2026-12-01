@@ -1,8 +1,9 @@
-import { CalendarDays, Layers, Plus, Search } from 'lucide-react'
+import { CalendarDays, Layers, Plus, Search, Sparkles } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useCreateParam } from '@/hooks/theme'
 import { Link } from 'react-router'
 import { BatchForm } from '@/components/forms/BatchForm'
+import { useAssistant } from '@/components/assistant'
 import { PageHeader } from '@/components/page'
 import { SpeciesIcon } from '@/components/species'
 import { Badge } from '@/components/ui/badge'
@@ -71,6 +72,7 @@ function BatchCard({ b }: { b: Batch }) {
 
 export default function BatchesPage() {
   const { can } = useFarm()
+  const assistant = useAssistant()
   const [status, setStatus] = useState<'active' | 'closed' | 'all'>('active')
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
@@ -95,7 +97,14 @@ export default function BatchesPage() {
       <PageHeader
         title="Lots & troupeaux"
         description="Chaque lot suit un groupe d’animaux de son entrée à sa sortie."
-        actions={can('manager') && <Button onClick={() => setOpen(true)}><Plus /> Nouveau lot</Button>}
+        actions={
+          can('manager') && (
+            <>
+              <Button variant="secondary" onClick={assistant.open}><Sparkles /> Assistant IA</Button>
+              <Button onClick={() => setOpen(true)}><Plus /> Nouveau lot</Button>
+            </>
+          )
+        }
       />
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
         <Segmented

@@ -1,4 +1,6 @@
-import { ArrowRight, Building2, CircleCheck, ClipboardPen, Layers, Package, Users } from 'lucide-react'
+import { ArrowRight, Building2, CircleCheck, ClipboardPen, Layers, Package, Sparkles, Users } from 'lucide-react'
+import { useAssistant } from '@/components/assistant'
+import { Button } from '@/components/ui/button'
 import { Link } from 'react-router'
 import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/feedback'
@@ -10,6 +12,7 @@ import { cn } from '@/lib/cn'
 export function Onboarding({ hasLogs }: { hasLogs: boolean }) {
   const { farm, can } = useFarm()
   const { data: items = [] } = useStockItems()
+  const assistant = useAssistant()
   if (!farm || !can('manager')) return null
   const steps = [
     { done: farm.buildings_count > 0, title: 'Déclarer un bâtiment', text: 'Poulailler, porcherie, étable… avec sa capacité.', to: '/batiments?nouveau=1', icon: Building2 },
@@ -29,6 +32,9 @@ export function Onboarding({ hasLogs }: { hasLogs: boolean }) {
           <h2 className="text-[15px] font-semibold">Bien démarrer avec {farm.name}</h2>
           <p className="text-[13px] text-muted">Quelques étapes pour obtenir vos premiers indicateurs.</p>
         </div>
+        <Button size="sm" variant="soft" onClick={assistant.open}>
+          <Sparkles /> Décrire ma ferme à l’assistant IA
+        </Button>
         <div className="w-full sm:w-48">
           <p className="mb-1 text-right text-xs font-medium text-muted">{completed}/{required.length} étapes</p>
           <Progress value={(completed / required.length) * 100} />

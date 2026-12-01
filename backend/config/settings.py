@@ -8,8 +8,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+# Variables du fichier backend/.env (les variables déjà définies dans l'environnement restent prioritaires)
+load_dotenv(BASE_DIR / ".env")
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -51,6 +54,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.finance",
     "apps.analytics",
+    "apps.assistant",
 ]
 
 MIDDLEWARE = [
@@ -83,9 +87,10 @@ TEMPLATES = [
     },
 ]
 
+# Une variable vide (ex. copiée depuis .env.example) retombe sur SQLite.
 DATABASES = {
-    "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+    "default": dj_database_url.parse(
+        os.getenv("DATABASE_URL") or f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
         conn_max_age=600,
     )
 }
@@ -123,7 +128,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.StandardPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_THROTTLE_RATES": {"auth": "20/min"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "20/min", "assistant": "30/hour"},
     "COERCE_DECIMAL_TO_STRING": False,
 }
 
@@ -142,6 +147,11 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
 }
+
+# Assistant IA (Claude) — désactivé tant qu'aucune clé n'est fournie
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+ASSISTANT_MODEL = os.getenv("ASSISTANT_MODEL", "claude-opus-5-5")
+ASSISTANT_ENABLED = bool(ANTHROPIC_API_KEY)
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 CORS_ALLOW_ALL_ORIGINS = env_bool("CORS_ALLOW_ALL", False)

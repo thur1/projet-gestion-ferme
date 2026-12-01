@@ -30,6 +30,15 @@ export function money(value: number | string | null | undefined, currency = 'EUR
   }
 }
 
+/** Symbole usuel d'une devise (ex. XAF → FCFA, EUR → €). */
+export function currencySymbol(code: string): string {
+  try {
+    return nf({ style: 'currency', currency: code }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? code
+  } catch {
+    return code
+  }
+}
+
 export function toDate(value: string | Date): Date {
   return typeof value === 'string' ? parseISO(value) : value
 }

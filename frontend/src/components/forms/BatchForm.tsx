@@ -7,7 +7,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useFarm } from '@/context/farm'
 import { useBuildings, useSave, useSpecies } from '@/hooks/api'
-import { isoToday } from '@/lib/format'
+import { isoToday, currencySymbol } from '@/lib/format'
 import { BUILDING_FIT, buildingFits, SPECIES_META } from '@/lib/labels'
 import { num } from '@/lib/format'
 import type { Batch, SpeciesCategory } from '@/lib/types'
@@ -47,7 +47,7 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
           initial_avg_weight_kg: batch.initial_avg_weight_kg ?? '', target_end_date: batch.target_end_date ?? '', notes: batch.notes,
           purchase_cost: '',
         }
-      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: 0, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '', purchase_cost: '' },
+      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: '' as unknown as number, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '', purchase_cost: '' },
   })
 
   const grouped = Object.entries(
@@ -122,7 +122,15 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
         <Field
           label="Bâtiment"
           error={errors.building?.message}
-          hint={buildings.length === 0 ? 'Aucun bâtiment déclaré pour cette ferme.' : category ? 'Les bâtiments adaptés à l’espèce sont proposés en premier.' : 'Choisissez d’abord l’espèce.'}
+          hint={
+            buildings.length === 0
+              ? 'Aucun bâtiment déclaré : créez-le avec le bouton +.'
+              : !category
+                ? 'Choisissez d’abord l’espèce.'
+                : fitting.length === 0
+                  ? `Aucun bâtiment adapté (${SPECIES_META[category].label.toLowerCase()}) : créez-en un avec le bouton +.`
+                  : 'Les bâtiments adaptés à l’espèce sont proposés en premier.'
+          }
         >
           <div className="flex gap-2">
             <div className="min-w-0 flex-1">
@@ -167,7 +175,7 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
         </Field>
         {!batch && (
           <Field
-            label={`Coût d’achat des animaux (${currency})`}
+            label={`Coût d’achat des animaux (${currencySymbol(currency)})`}
             error={errors.purchase_cost?.message}
             hint="Montant total payé : enregistré comme dépense du lot et pris en compte dans sa marge."
             className="sm:col-span-2"

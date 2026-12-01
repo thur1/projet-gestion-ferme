@@ -27,6 +27,7 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { AlertList } from '@/components/alerts'
+import { AssistantProvider } from '@/components/assistant'
 import { CommandPaletteProvider, usePalette } from '@/components/command'
 import { DemoBanner } from '@/components/demo-banner'
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -251,9 +252,11 @@ function AlertsBell() {
 
 export function AppShell() {
   return (
-    <CommandPaletteProvider>
-      <Shell />
-    </CommandPaletteProvider>
+    <AssistantProvider>
+      <CommandPaletteProvider>
+        <Shell />
+      </CommandPaletteProvider>
+    </AssistantProvider>
   )
 }
 
@@ -264,11 +267,11 @@ function SearchButton() {
     <>
       <button
         onClick={open}
-        className="focus-ring hidden h-9 w-72 items-center gap-2.5 rounded-xl border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition hover:border-fg/20 hover:text-muted md:flex"
+        className="focus-ring hidden h-9 w-72 items-center gap-2.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition hover:border-fg/20 hover:text-muted md:flex"
       >
         <Search className="size-4" />
-        Rechercher un lot, une action…
-        <kbd className="ml-auto rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium">{mac ? '⌘' : 'Ctrl'} K</kbd>
+        <span className="truncate">Rechercher un lot, une action…</span>
+        <kbd className="ml-auto shrink-0 rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium">{mac ? '⌘' : 'Ctrl'} K</kbd>
       </button>
       <Button variant="ghost" size="icon" className="md:hidden" onClick={open} aria-label="Rechercher">
         <Search />

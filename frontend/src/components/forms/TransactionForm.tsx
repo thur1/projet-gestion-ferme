@@ -5,7 +5,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
 import { useBatches, useSave } from '@/hooks/api'
-import { isoToday } from '@/lib/format'
+import { isoToday, currencySymbol } from '@/lib/format'
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/labels'
 import type { Transaction } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -65,7 +65,7 @@ export function TransactionForm({ open, onOpenChange, tx, batchId }: { open: boo
             {categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </Select>
         </Field>
-        <Field label={`Montant (${currency})`} error={errors.amount?.message} required>
+        <Field label={`Montant (${currencySymbol(currency)})`} error={errors.amount?.message} required>
           <Input type="number" min={0} step="0.01" inputMode="decimal" {...register('amount', { required: 'Requis' })} aria-invalid={!!errors.amount} />
         </Field>
         <Field label="Date" required>
