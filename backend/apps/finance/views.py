@@ -1,0 +1,59 @@
+from django.db.models import Q, Sum
+from django.db.models.functions import TruncMonth
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from apps.core.roles import Role
+from apps.core.viewsets import FarmScopedViewSet
+
+from .models import Transaction
+from .serializers import TransactionSerializer
+
+
+class TransactionViewSet(FarmScopedViewSet):
+    serializer_class = TransactionSerializer
+    queryset = Transaction.objects.select_related("batch")
+    write_role = Role.MANAGER
+    filterset_fields = {"kind": ["exact"], "category": ["exact"], "batch": ["exact"], "date": ["gte", "lte"]}
+    search_fields = ["label", "counterparty", "reference"]
+    ordering_fields = ["date", "amount"]
+
+    def perform_update(self, serializer):
+        if serializer.instance.stock_movement_id:
+            raise ValidationError({"detail": "Opération générée par un achat de stock : non modifiable."})
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        if instance.stock_movement_id:
+            raise ValidationError({"detail": "Annulez le mouvement de stock d'origine."})
+        super().perform_destroy(instance)
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        qs = self.filter_queryset(self.get_queryset())
+        income = Sum("amount", filter=Q(kind=Transaction.Kind.INCOME))
+        expense = Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE))
+        totals = qs.aggregate(income=income, expense=expense)
+        totals = {k: float(v or 0) for k, v in totals.items()}
+        monthly = (
+            qs.annotate(month=TruncMonth("date")).values("month")
+            .annotate(income=income, expense=expense).order_by("month")
+        )
+        by_category = qs.values("kind", "category").annotate(total=Sum("amount")).order_by("-total")
+        labels = dict(Transaction.Category.choices)
+        return Response({
+            "income": totals["income"],
+            "expense": totals["expense"],
+            "margin": totals["income"] - totals["expense"],
+            "monthly": [
+                {"month": row["month"].strftime("%Y-%m"), "income": float(row["income"] or 0),
+                 "expense": float(row["expense"] or 0)}
+                for row in monthly
+            ],
+            "by_category": [
+                {"kind": row["kind"], "category": row["category"], "label": labels[row["category"]],
+                 "total": float(row["total"])}
+                for row in by_category
+            ],
+        })

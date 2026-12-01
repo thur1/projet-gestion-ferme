@@ -1,0 +1,347 @@
+"""Calcul des indicateurs techniques et économiques (KPI)."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.db.models import F, Max, Q, Sum
+from django.utils import timezone
+
+from apps.farms.models import Building, Farm
+from apps.finance.models import Transaction
+from apps.inventory.models import StockItem, StockMovement
+from apps.livestock.models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
+
+
+def _f(value, digits: int = 2):
+    if value is None:
+        return None
+    return round(float(value), digits)
+
+
+def _pct(num, den, digits: int = 2):
+    return round(float(num) / float(den) * 100, digits) if den else None
+
+
+# --------------------------------------------------------------------------- Lot
+def batch_performance(batch: Batch, *, with_series: bool = True) -> dict:
+    today = timezone.localdate()
+    logs = list(batch.logs.order_by("date"))
+    end = batch.end_date or today
+    duration = max((end - batch.start_date).days, 0)
+    production = batch.species.production
+
+    total_mortality = sum(log.mortality for log in logs)
+    total_culls = sum(log.culls for log in logs)
+    current = batch.initial_count - total_mortality - total_culls
+    feed_total = sum((log.feed_kg for log in logs), Decimal(0))
+    eggs_total = sum(log.eggs for log in logs)
+    milk_total = sum((log.milk_l for log in logs), Decimal(0))
+
+    # Animal-jours (effectif présent chaque jour de saisie)
+    present = batch.initial_count
+    animal_days = 0
+    series = []
+    for log in logs:
+        animal_days += present
+        series.append({
+            "date": log.date.isoformat(),
+            "present": present,
+            "mortality": log.mortality,
+            "feed_kg": _f(log.feed_kg),
+            "eggs": log.eggs,
+            "milk_l": _f(log.milk_l),
+            "avg_weight_kg": _f(log.avg_weight_kg, 3),
+            "laying_rate": _pct(log.eggs, present) if production == Species.Production.EGGS else None,
+        })
+        present -= log.mortality + log.culls
+
+    # Croissance
+    weighings = [(log.date, log.avg_weight_kg) for log in logs if log.avg_weight_kg]
+    first_point = (
+        (batch.start_date, batch.initial_avg_weight_kg) if batch.initial_avg_weight_kg else
+        (weighings[0] if weighings else None)
+    )
+    last_point = weighings[-1] if weighings else None
+    adg_g = weight_gain_kg = fcr = None
+    if first_point and last_point and last_point[0] > first_point[0]:
+        days = (last_point[0] - first_point[0]).days
+        adg_g = round(float(last_point[1] - first_point[1]) / days * 1000, 1)
+        biomass_gain = float(last_point[1]) * current - float(first_point[1]) * batch.initial_count
+        weight_gain_kg = round(biomass_gain, 1)
+        feed_until = sum(
+            (log.feed_kg for log in logs if first_point[0] <= log.date <= last_point[0]), Decimal(0)
+        )
+        if biomass_gain > 0 and feed_until > 0:
+            fcr = round(float(feed_until) / biomass_gain, 2)
+
+    # Économie
+    tx = batch.transactions.aggregate(
+        income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
+        expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)),
+    )
+    consumption_cost = sum(
+        (abs(m.delta) * (m.unit_cost or 0) for m in batch.stock_movements.filter(
+            kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS])),
+        Decimal(0),
+    )
+    income = tx["income"] or Decimal(0)
+    expense = (tx["expense"] or Decimal(0)) + consumption_cost
+    margin = income - expense
+
+    unit_cost = None
+    if production == Species.Production.EGGS and eggs_total:
+        unit_cost = {"label": "Coût / œuf", "value": _f(expense / eggs_total, 3)}
+    elif production == Species.Production.MILK and milk_total:
+        unit_cost = {"label": "Coût / litre", "value": _f(expense / milk_total, 3)}
+    elif weight_gain_kg and weight_gain_kg > 0:
+        unit_cost = {"label": "Coût / kg produit", "value": _f(float(expense) / weight_gain_kg, 2)}
+
+    last_log = logs[-1] if logs else None
+    return {
+        "batch": str(batch.pk),
+        "code": batch.code,
+        "production": production,
+        "duration_days": duration,
+        "age_days": duration + batch.initial_age_days,
+        "initial_count": batch.initial_count,
+        "current_count": current,
+        "mortality": total_mortality,
+        "culls": total_culls,
+        "mortality_rate": _pct(total_mortality, batch.initial_count),
+        "survival_rate": _pct(current, batch.initial_count),
+        "occupancy_rate": _pct(current, batch.building.capacity) if batch.building_id else None,
+        "feed_total_kg": _f(feed_total),
+        "feed_per_head_day_g": round(float(feed_total) / animal_days * 1000, 1) if animal_days else None,
+        "eggs_total": eggs_total,
+        "laying_rate": _pct(eggs_total, animal_days) if production == Species.Production.EGGS else None,
+        "milk_total_l": _f(milk_total),
+        "milk_per_head_day_l": _f(float(milk_total) / animal_days, 2) if animal_days and milk_total else None,
+        "last_weight_kg": _f(last_point[1], 3) if last_point else None,
+        "adg_g": adg_g,
+        "weight_gain_kg": weight_gain_kg,
+        "fcr": fcr,
+        "income": _f(income),
+        "expense": _f(expense),
+        "consumption_cost": _f(consumption_cost),
+        "margin": _f(margin),
+        "margin_per_head": _f(margin / batch.initial_count),
+        "unit_cost": unit_cost,
+        "last_log_date": last_log.date.isoformat() if last_log else None,
+        "logs_count": len(logs),
+        "series": series if with_series else None,
+    }
+
+
+# ------------------------------------------------------------------------ Ferme
+def _period_totals(farm: Farm, start: date, end: date) -> dict:
+    logs = DailyLog.objects.filter(batch__farm=farm, date__gte=start, date__lte=end)
+    agg = logs.aggregate(
+        mortality=Sum("mortality"), culls=Sum("culls"), feed=Sum("feed_kg"), eggs=Sum("eggs"), milk=Sum("milk_l"),
+    )
+    tx = Transaction.objects.filter(farm=farm, date__gte=start, date__lte=end).aggregate(
+        income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
+        expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)),
+    )
+    income = float(tx["income"] or 0)
+    expense = float(tx["expense"] or 0)
+    return {
+        "mortality": agg["mortality"] or 0,
+        "culls": agg["culls"] or 0,
+        "feed_kg": _f(agg["feed"] or 0),
+        "eggs": agg["eggs"] or 0,
+        "milk_l": _f(agg["milk"] or 0),
+        "income": round(income, 2),
+        "expense": round(expense, 2),
+        "margin": round(income - expense, 2),
+    }
+
+
+def farm_dashboard(farm: Farm, days: int = 30) -> dict:
+    today = timezone.localdate()
+    start = today - timedelta(days=days - 1)
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=days - 1)
+
+    active = list(
+        Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE).with_headcount()
+        .select_related("species", "building").order_by("start_date")
+    )
+    headcount = sum(b.current_count for b in active)
+
+    by_category: dict[str, dict] = {}
+    labels = dict(Species.Category.choices)
+    for b in active:
+        cat = by_category.setdefault(b.species.category, {
+            "category": b.species.category, "label": labels[b.species.category], "headcount": 0, "batches": 0,
+        })
+        cat["headcount"] += b.current_count
+        cat["batches"] += 1
+
+    current = _period_totals(farm, start, today)
+    previous = _period_totals(farm, prev_start, prev_end)
+
+    # Séries journalières
+    daily = defaultdict(lambda: {"mortality": 0, "feed_kg": 0.0, "eggs": 0, "milk_l": 0.0})
+    for row in (
+        DailyLog.objects.filter(batch__farm=farm, date__gte=start).values("date")
+        .annotate(m=Sum("mortality"), f=Sum("feed_kg"), e=Sum("eggs"), mk=Sum("milk_l"))
+    ):
+        daily[row["date"]] = {
+            "mortality": row["m"] or 0, "feed_kg": _f(row["f"] or 0), "eggs": row["e"] or 0,
+            "milk_l": _f(row["mk"] or 0),
+        }
+    series = [
+        {"date": (start + timedelta(days=i)).isoformat(), **daily[start + timedelta(days=i)]}
+        for i in range(days)
+    ]
+
+    # Taux de ponte période (pondeuses actives)
+    layer_heads = sum(b.current_count for b in active if b.species.production == Species.Production.EGGS)
+    logged_layer_days = DailyLog.objects.filter(
+        batch__in=[b for b in active if b.species.production == Species.Production.EGGS], date__gte=start
+    ).values("date").distinct().count()
+    laying_rate = _pct(current["eggs"], layer_heads * logged_layer_days) if layer_heads else None
+
+    mortality_base = headcount + current["mortality"] + current["culls"]
+    stock_value = sum(
+        float(i.quantity * i.avg_unit_cost) for i in StockItem.objects.filter(farm=farm, is_active=True)
+    )
+
+    batches = []
+    for b in active:
+        perf = batch_performance(b, with_series=False)
+        perf.update({
+            "species_name": b.species.name, "species_category": b.species.category,
+            "building_name": b.building.name if b.building_id else None,
+        })
+        batches.append(perf)
+
+    capacity = Building.objects.filter(farm=farm, is_active=True).aggregate(t=Sum("capacity"))["t"] or 0
+
+    return {
+        "farm": str(farm.pk),
+        "period_days": days,
+        "period_start": start.isoformat(),
+        "headcount": headcount,
+        "capacity": capacity,
+        "occupancy_rate": _pct(headcount, capacity),
+        "active_batches": len(active),
+        "by_category": sorted(by_category.values(), key=lambda c: -c["headcount"]),
+        "current": {
+            **current,
+            "mortality_rate": _pct(current["mortality"], mortality_base),
+            "laying_rate": laying_rate,
+        },
+        "previous": previous,
+        "stock_value": round(stock_value, 2),
+        "series": series,
+        "batches": batches,
+        "alerts": farm_alerts(farm, active=active),
+    }
+
+
+def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
+    today = timezone.localdate()
+    alerts: list[dict] = []
+
+    def add(level, kind, title, detail, link=None, date_=None):
+        alerts.append({"level": level, "kind": kind, "title": title, "detail": detail, "link": link,
+                       "date": date_.isoformat() if date_ else None})
+
+    for item in StockItem.objects.filter(farm=farm, is_active=True, reorder_level__gt=0,
+                                         quantity__lte=F("reorder_level")):
+        level = "critical" if item.quantity <= 0 else "warning"
+        add(level, "stock", f"Stock bas : {item.name}",
+            f"{item.quantity.normalize():f} {item.unit} restant(s) — seuil {item.reorder_level.normalize():f}",
+            "/stocks")
+
+    for ev in HealthEvent.objects.filter(farm=farm, status=HealthEvent.Status.DONE, withdrawal_days__gt=0,
+                                         date__gte=today - timedelta(days=365)).select_related("batch"):
+        end = ev.withdrawal_end
+        if end and end >= today:
+            add("warning", "withdrawal", f"Délai d'attente en cours{f' · {ev.batch.code}' if ev.batch else ''}",
+                f"{ev.product or ev.title} — aucune vente avant le {end:%d/%m/%Y}", "/sante", end)
+
+    planned = HealthEvent.objects.filter(
+        farm=farm, status=HealthEvent.Status.PLANNED, date__lte=today + timedelta(days=7)
+    ).select_related("batch")
+    for ev in planned:
+        overdue = ev.date < today
+        add("critical" if overdue else "info", "health_planned",
+            f"{ev.get_kind_display()} {'en retard' if overdue else 'à prévoir'}",
+            f"{ev.title}{f' · {ev.batch.code}' if ev.batch else ''} — {ev.date:%d/%m/%Y}", "/sante", ev.date)
+
+    for ev in HealthEvent.objects.filter(
+        farm=farm, next_due_date__gte=today - timedelta(days=3), next_due_date__lte=today + timedelta(days=7),
+        status=HealthEvent.Status.DONE,
+    ).select_related("batch"):
+        add("info", "health_reminder", f"Rappel : {ev.title}",
+            f"{ev.batch.code if ev.batch else 'Ferme'} — prévu le {ev.next_due_date:%d/%m/%Y}", "/sante",
+            ev.next_due_date)
+
+    for ev in ReproductionEvent.objects.filter(
+        batch__farm=farm, expected_date__gte=today - timedelta(days=3),
+        expected_date__lte=today + timedelta(days=14),
+    ).select_related("batch"):
+        add("info", "birth", "Mise bas attendue",
+            f"{ev.female_id or ev.batch.code} — vers le {ev.expected_date:%d/%m/%Y}", "/reproduction",
+            ev.expected_date)
+
+    if active is None:
+        active = list(Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE).with_headcount())
+    week_ago = today - timedelta(days=7)
+    losses_7d = dict(
+        DailyLog.objects.filter(batch__in=active, date__gt=week_ago).values_list("batch")
+        .annotate(t=Sum("mortality"))
+    )
+    last_logs = dict(
+        DailyLog.objects.filter(batch__in=active).values("batch").annotate(last=Max("date"))
+        .values_list("batch", "last")
+    )
+    for b in active:
+        last = last_logs.get(b.pk)
+        lost = losses_7d.get(b.pk, 0)
+        base = b.current_count + lost
+        if base and lost / base > 0.02:
+            add("critical", "mortality", f"Mortalité élevée · {b.code}",
+                f"{lost} perte(s) sur 7 jours ({lost / base * 100:.1f} %)", f"/lots/{b.pk}")
+        if last is None or (today - last).days >= 2:
+            since = f"depuis le {last:%d/%m}" if last else "aucune saisie"
+            add("warning", "missing_log", f"Saisie manquante · {b.code}", f"Pas de relevé journalier {since}",
+                "/saisie")
+
+    for bld in Building.objects.filter(farm=farm, is_active=True):
+        occ = sum(b.current_count for b in active if b.building_id == bld.pk)
+        if occ > bld.capacity:
+            add("warning", "capacity", f"Surpeuplement · {bld.name}", f"{occ} têtes pour {bld.capacity} places",
+                "/batiments")
+
+    order = {"critical": 0, "warning": 1, "info": 2}
+    return sorted(alerts, key=lambda a: (order[a["level"]], a["date"] or ""))
+
+
+def farm_agenda(farm: Farm, days: int = 60) -> list[dict]:
+    today = timezone.localdate()
+    horizon = today + timedelta(days=days)
+    items: list[dict] = []
+    for ev in HealthEvent.objects.filter(farm=farm, status=HealthEvent.Status.PLANNED,
+                                         date__lte=horizon).select_related("batch"):
+        items.append({"date": ev.date.isoformat(), "type": "health", "title": ev.title,
+                      "subtitle": ev.get_kind_display(), "batch": ev.batch.code if ev.batch else None,
+                      "overdue": ev.date < today})
+    for ev in HealthEvent.objects.filter(farm=farm, next_due_date__gte=today, next_due_date__lte=horizon,
+                                         status=HealthEvent.Status.DONE).select_related("batch"):
+        items.append({"date": ev.next_due_date.isoformat(), "type": "reminder", "title": f"Rappel {ev.title}",
+                      "subtitle": ev.product, "batch": ev.batch.code if ev.batch else None, "overdue": False})
+    for ev in ReproductionEvent.objects.filter(batch__farm=farm, expected_date__gte=today,
+                                               expected_date__lte=horizon).select_related("batch"):
+        items.append({"date": ev.expected_date.isoformat(), "type": "birth", "title": "Mise bas prévue",
+                      "subtitle": ev.female_id, "batch": ev.batch.code, "overdue": False})
+    for b in Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE, target_end_date__isnull=False,
+                                  target_end_date__lte=horizon):
+        items.append({"date": b.target_end_date.isoformat(), "type": "batch_end", "title": "Sortie prévue",
+                      "subtitle": b.name or b.code, "batch": b.code, "overdue": b.target_end_date < today})
+    return sorted(items, key=lambda i: i["date"])
