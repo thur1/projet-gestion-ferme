@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useSave, useStockItems } from '@/hooks/api'
+import { cn } from '@/lib/cn'
 import { date as formatDate, isoToday, num } from '@/lib/format'
 import type { Batch, DailyLog } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -58,6 +59,7 @@ export function DailyLogFields({
   submitLabel = 'Enregistrer la saisie',
   date,
   hideDate,
+  stickySubmit,
 }: {
   batch: Batch
   log?: DailyLog
@@ -67,6 +69,7 @@ export function DailyLogFields({
   submitLabel?: string
   date?: string
   hideDate?: boolean
+  stickySubmit?: boolean
 }) {
   const { data: feeds = [] } = useStockItems({ is_active: true })
   const feedItems = feeds.filter((i) => i.category === 'feed' || i.category === 'supplement')
@@ -74,6 +77,7 @@ export function DailyLogFields({
     id: log?.id,
     invalidate: ['batches', 'stock-items', 'stock-movements'],
     success: log ? 'Saisie modifiée' : `Saisie enregistrée · ${batch.code}`,
+    offline: { label: (b) => `Saisie ${batch.code} du ${formatDate(String(b.date), 'd MMM')}`, ref: () => batch.id },
   })
   const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<Values>({
     defaultValues: log ? fromLog(log) : empty(date ?? isoToday(), defaultFeedItem),
@@ -168,7 +172,13 @@ export function DailyLogFields({
         </Field>
       </div>
 
-      <div className="flex justify-end">
+      <div
+        className={cn(
+          'flex justify-end',
+          stickySubmit &&
+            'sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 -mx-5 border-t border-border bg-surface/90 px-5 py-3 backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none',
+        )}
+      >
         <Button type="submit" size="lg" loading={isSubmitting} className="w-full sm:w-auto">
           {submitLabel}
         </Button>

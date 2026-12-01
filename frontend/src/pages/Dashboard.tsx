@@ -14,6 +14,7 @@ import { Link, useNavigate } from 'react-router'
 import { AlertList } from '@/components/alerts'
 import { Donut, TrendChart, type Serie } from '@/components/charts/charts'
 import { Kpi } from '@/components/kpi'
+import { Onboarding } from '@/components/onboarding'
 import { PageHeader } from '@/components/page'
 import { SpeciesIcon } from '@/components/species'
 import { Badge } from '@/components/ui/badge'
@@ -138,6 +139,7 @@ export default function DashboardPage() {
           />
         }
       />
+      {data && <Onboarding hasLogs={data.series.some((s) => s.feed_kg > 0 || s.mortality > 0 || s.eggs > 0 || s.milk_l > 0)} />}
       {error && <ErrorState message={(error as Error).message} onRetry={() => refetch()} />}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

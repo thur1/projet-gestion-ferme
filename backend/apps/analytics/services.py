@@ -32,9 +32,29 @@ def _pct(num, den, digits: int = 2):
 
 
 # --------------------------------------------------------------------------- Lot
-def batch_performance(batch: Batch, *, with_series: bool = True) -> dict:
+def batch_finance(batches) -> dict:
+    rows = (
+        Transaction.objects.filter(batch__in=batches).values("batch")
+        .annotate(income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
+                  expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)))
+    )
+    return {row["batch"]: row for row in rows}
+
+
+def batch_consumption(batches) -> dict:
+    """Coût des sorties de stock imputées à chaque lot (valorisées au coût moyen)."""
+    totals: dict = defaultdict(lambda: Decimal(0))
+    for batch_id, delta, cost in StockMovement.objects.filter(
+        batch__in=batches, kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS]
+    ).values_list("batch", "delta", "unit_cost"):
+        totals[batch_id] += abs(delta) * (cost or 0)
+    return totals
+
+
+def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=None, consumption=None) -> dict:
+    """KPI d'un lot. `logs`, `tx` et `consumption` peuvent être pré-calculés (tableau de bord)."""
     today = timezone.localdate()
-    logs = list(batch.logs.order_by("date"))
+    logs = sorted(logs, key=lambda log: log.date) if logs is not None else list(batch.logs.order_by("date"))
     end = batch.end_date or today
     duration = max((end - batch.start_date).days, 0)
     production = batch.species.production
@@ -84,17 +104,13 @@ def batch_performance(batch: Batch, *, with_series: bool = True) -> dict:
             fcr = round(float(feed_until) / biomass_gain, 2)
 
     # Économie
-    tx = batch.transactions.aggregate(
-        income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
-        expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)),
-    )
-    consumption_cost = sum(
-        (abs(m.delta) * (m.unit_cost or 0) for m in batch.stock_movements.filter(
-            kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS])),
-        Decimal(0),
-    )
-    income = tx["income"] or Decimal(0)
-    expense = (tx["expense"] or Decimal(0)) + consumption_cost
+    if tx is None:
+        tx = batch_finance([batch]).get(batch.pk, {})
+    if consumption is None:
+        consumption = batch_consumption([batch]).get(batch.pk, Decimal(0))
+    consumption_cost = consumption
+    income = tx.get("income") or Decimal(0)
+    expense = (tx.get("expense") or Decimal(0)) + consumption_cost
     margin = income - expense
 
     unit_cost = None
@@ -173,8 +189,10 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
 
     active = list(
         Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE).with_headcount()
-        .select_related("species", "building").order_by("start_date")
+        .select_related("species", "building").prefetch_related("logs").order_by("start_date")
     )
+    finance = batch_finance(active)
+    consumption = batch_consumption(active)
     headcount = sum(b.current_count for b in active)
 
     by_category: dict[str, dict] = {}
@@ -218,7 +236,8 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
 
     batches = []
     for b in active:
-        perf = batch_performance(b, with_series=False)
+        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance.get(b.pk, {}),
+                                 consumption=consumption.get(b.pk, Decimal(0)))
         perf.update({
             "species_name": b.species.name, "species_category": b.species.category,
             "building_name": b.building.name if b.building_id else None,

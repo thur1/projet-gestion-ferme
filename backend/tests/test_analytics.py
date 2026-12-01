@@ -54,3 +54,13 @@ def test_dashboard_requires_valid_farm(org_setup, client_for):
     assert client.get("/api/analytics/dashboard/").status_code == 400
     assert client.get("/api/analytics/dashboard/", {"farm": "nope"}).status_code == 400
     assert client.get("/api/analytics/dashboard/", {"farm": str(org_setup["farm"].id), "days": 7}).status_code == 200
+
+
+def test_dashboard_query_count_is_bounded(django_assert_max_num_queries):
+    """Le nombre de requêtes ne doit pas croître avec le nombre de lots."""
+    call_command("seed_demo")
+    from apps.analytics.services import farm_dashboard
+
+    farm = Farm.objects.get(code="FDV")
+    with django_assert_max_num_queries(22):
+        farm_dashboard(farm, 30)

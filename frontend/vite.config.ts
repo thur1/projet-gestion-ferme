@@ -40,10 +40,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router'],
-          charts: ['recharts'],
-          forms: ['react-hook-form', 'zod', '@hookform/resolvers'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (/recharts|d3-|victory/.test(id)) return 'charts'
+          if (/react-hook-form|zod|@hookform/.test(id)) return 'forms'
+          if (/react-dom|react-router|scheduler|[\\/]react[\\/]/.test(id)) return 'react'
+          if (/@radix-ui|vaul|cmdk|motion|framer/.test(id)) return 'ui'
         },
       },
     },

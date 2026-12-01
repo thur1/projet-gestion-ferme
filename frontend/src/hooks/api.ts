@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/
 import { toast } from 'sonner'
 import { useFarm } from '@/context/farm'
 import { api, ApiError } from '@/lib/api'
+import { enqueue } from '@/lib/offline'
 import type {
   AgendaItem,
   AuditEntry,
@@ -120,15 +121,38 @@ const DEPENDENT: QueryKey[] = [['dashboard'], ['performance'], ['agenda'], ['far
 
 export function useSave<TBody, TResult = unknown>(
   resource: string,
-  opts: { invalidate?: string[]; success?: string; method?: 'post' | 'patch'; id?: string } = {},
+  opts: {
+    invalidate?: string[]
+    success?: string
+    id?: string
+    /** Autorise la mise en file d'attente hors ligne des créations. */
+    offline?: { label: (body: TBody) => string; ref?: (body: TBody) => string }
+  } = {},
 ) {
   const qc = useQueryClient()
   return useMutation<TResult, ApiError, TBody>({
-    mutationFn: (body) => {
+    mutationFn: async (body) => {
       if (opts.id) return api.patch<TResult>(`${resource}/${opts.id}/`, body)
-      return api.post<TResult>(`${resource}/`, body)
+      try {
+        return await api.post<TResult>(`${resource}/`, body)
+      } catch (e) {
+        if (opts.offline && e instanceof ApiError && e.status === 0) {
+          await enqueue({
+            path: `${resource}/`,
+            body: body as Record<string, unknown>,
+            label: opts.offline.label(body),
+            ref: opts.offline.ref?.(body),
+          })
+          toast.info('Hors ligne : saisie conservée sur l’appareil', {
+            description: 'Elle sera envoyée automatiquement au retour du réseau.',
+          })
+          return { ...(body as object), offline: true } as TResult
+        }
+        throw e
+      }
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if ((result as { offline?: boolean })?.offline) return
       for (const key of [resource, ...(opts.invalidate ?? [])]) qc.invalidateQueries({ queryKey: [key] })
       for (const key of DEPENDENT) qc.invalidateQueries({ queryKey: key })
       if (opts.success) toast.success(opts.success)

@@ -1,5 +1,6 @@
 import { CalendarClock, Download, ShieldAlert, Stethoscope, Pencil, Plus, Syringe, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
 import { toast } from 'sonner'
 import { HealthForm } from '@/components/forms/HealthForm'
 import { Kpi } from '@/components/kpi'
@@ -28,6 +29,7 @@ export default function HealthPage() {
   const [edit, setEdit] = useState<HealthEvent | undefined>()
   const [open, setOpen] = useState(false)
   const { data = [], isLoading } = useHealthEvents()
+  useCreateParam(useCallback(() => { setEdit(undefined); setOpen(true) }, []))
   const remove = useRemove('health-events', { invalidate: ['stock-items'], success: 'Événement supprimé' })
 
   const today = isoToday()

@@ -1,5 +1,6 @@
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
 import { BuildingForm } from '@/components/forms/BuildingForm'
 import { PageHeader } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
@@ -17,6 +18,7 @@ export default function BuildingsPage() {
   const { data = [], isLoading } = useBuildings()
   const [edit, setEdit] = useState<Building | undefined>()
   const [open, setOpen] = useState(false)
+  useCreateParam(useCallback(() => { setEdit(undefined); setOpen(true) }, []))
   const remove = useRemove('buildings', { success: 'Bâtiment supprimé' })
 
   const capacity = data.filter((b) => b.is_active).reduce((s, b) => s + b.capacity, 0)

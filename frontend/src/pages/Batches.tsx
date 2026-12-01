@@ -1,5 +1,6 @@
 import { CalendarDays, Layers, Plus, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
 import { Link } from 'react-router'
 import { BatchForm } from '@/components/forms/BatchForm'
 import { PageHeader } from '@/components/page'
@@ -75,6 +76,7 @@ export default function BatchesPage() {
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState(false)
   const { data = [], isLoading } = useBatches()
+  useCreateParam(useCallback(() => setOpen(true), []))
 
   const counts = useMemo(
     () => ({ active: data.filter((b) => b.status === 'active').length, closed: data.filter((b) => b.status === 'closed').length }),

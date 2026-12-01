@@ -1,20 +1,29 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+
+/* Thème global partagé (une seule source de vérité : la classe `dark` sur <html>). */
+const listeners = new Set<() => void>()
+const isDark = () => document.documentElement.classList.contains('dark')
+
+export function setTheme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0d1310' : '#0f2a1c')
+  try {
+    localStorage.setItem('agritrack.theme', dark ? 'dark' : 'light')
+  } catch {
+    /* stockage indisponible */
+  }
+  listeners.forEach((l) => l())
+}
 
 export function useTheme() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-  }, [dark])
-  const toggle = useCallback(() => {
-    setDark((d) => {
-      try {
-        localStorage.setItem('agritrack.theme', d ? 'light' : 'dark')
-      } catch {
-        /* stockage indisponible */
-      }
-      return !d
-    })
-  }, [])
+  const dark = useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    },
+    isDark,
+  )
+  const toggle = useCallback(() => setTheme(!isDark()), [])
   return { dark, toggle }
 }
 
@@ -31,4 +40,17 @@ export function useOnline() {
     }
   }, [])
   return online
+}
+
+/** Ouvre un formulaire de création quand l'URL contient ?nouveau=1 (palette de commandes). */
+export function useCreateParam(open: () => void) {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('nouveau')) {
+      open()
+      params.delete('nouveau')
+      const qs = params.toString()
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))
+    }
+  }, [open])
 }

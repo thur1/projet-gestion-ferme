@@ -1,4 +1,5 @@
-import { CircleCheck, ClipboardPen } from 'lucide-react'
+import { CircleCheck, ClipboardPen, CloudUpload } from 'lucide-react'
+import { usePendingWrites } from '@/components/offline-sync'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { DailyLogFields } from '@/components/forms/DailyLogForm'
@@ -20,7 +21,12 @@ export default function QuickEntryPage() {
   const { data: dayLogs = [] } = useDailyLogs({ date: day })
   const { data: recent = [] } = useDailyLogs({ date__gte: isoToday(-7) })
 
-  const done = useMemo(() => new Set(dayLogs.map((l) => l.batch)), [dayLogs])
+  const pending = usePendingWrites()
+  const queued = useMemo(
+    () => new Set(pending.filter((p) => p.path === 'daily-logs/' && p.body.date === day).map((p) => p.ref)),
+    [pending, day],
+  )
+  const done = useMemo(() => new Set([...dayLogs.map((l) => l.batch), ...queued]), [dayLogs, queued])
   const selectedId = params.get('lot') ?? ''
   const selected = batches.find((b) => b.id === selectedId)
 
@@ -50,7 +56,7 @@ export default function QuickEntryPage() {
         description="Relevé rapide par lot : pertes, alimentation, production, pesées."
         actions={<Input type="date" value={day} max={isoToday()} onChange={(e) => setDay(e.target.value)} className="w-44" />}
       />
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr] [&>*]:min-w-0">
         <Card className="h-fit lg:sticky lg:top-20">
           <CardHeader title="Lots actifs" description={`${done.size}/${batches.length} saisis le ${date(day, 'd MMM')}`} />
           <div className="mx-5 mt-2 h-1.5 overflow-hidden rounded-full bg-fg/[0.07]">
@@ -72,7 +78,11 @@ export default function QuickEntryPage() {
                     <span className="block truncate text-[13.5px] font-semibold">{b.code}</span>
                     <span className="block truncate text-xs text-muted">{num(b.current_count)} têtes · {b.building_name ?? b.species_name}</span>
                   </span>
-                  {done.has(b.id) && <CircleCheck className="size-[18px] text-success" />}
+                  {queued.has(b.id) ? (
+                    <span title="En attente de synchronisation"><CloudUpload className="size-[18px] text-info" /></span>
+                  ) : (
+                    done.has(b.id) && <CircleCheck className="size-[18px] text-success" />
+                  )}
                 </button>
               </li>
             ))}
@@ -99,6 +109,7 @@ export default function QuickEntryPage() {
                   previous={previous}
                   date={day}
                   hideDate
+                  stickySubmit
                   submitLabel={existing ? 'Mettre à jour' : 'Enregistrer et passer au suivant'}
                   onSaved={() => !existing && goNext()}
                 />

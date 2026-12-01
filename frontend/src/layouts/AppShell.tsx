@@ -15,24 +15,28 @@ import {
   Moon,
   Package,
   Plus,
+  Search,
   Settings,
   Stethoscope,
   Sun,
   Wallet,
-  WifiOff,
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { AlertList } from '@/components/alerts'
+import { CommandPaletteProvider, usePalette } from '@/components/command'
+import { ErrorBoundary } from '@/components/error-boundary'
 import { Logo } from '@/components/logo'
+import { OfflineSync } from '@/components/offline-sync'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/feedback'
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
 import { useAuth } from '@/context/auth'
 import { useFarm } from '@/context/farm'
-import { useOnline, useTheme } from '@/hooks/theme'
+import { useTheme } from '@/hooks/theme'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ROLE_LABEL } from '@/lib/labels'
@@ -245,8 +249,44 @@ function AlertsBell() {
 }
 
 export function AppShell() {
+  return (
+    <CommandPaletteProvider>
+      <Shell />
+    </CommandPaletteProvider>
+  )
+}
+
+function SearchButton() {
+  const { open } = usePalette()
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+  return (
+    <>
+      <button
+        onClick={open}
+        className="focus-ring hidden h-9 w-72 items-center gap-2.5 rounded-xl border border-border bg-surface px-3 text-[13px] text-subtle shadow-sm transition hover:border-fg/20 hover:text-muted md:flex"
+      >
+        <Search className="size-4" />
+        Rechercher un lot, une action…
+        <kbd className="ml-auto rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium">{mac ? '⌘' : 'Ctrl'} K</kbd>
+      </button>
+      <Button variant="ghost" size="icon" className="md:hidden" onClick={open} aria-label="Rechercher">
+        <Search />
+      </Button>
+    </>
+  )
+}
+
+function ThemeButton() {
+  const { dark, toggle } = useTheme()
+  return (
+    <Button variant="ghost" size="icon" className="hidden sm:inline-flex" onClick={toggle} aria-label={dark ? 'Thème clair' : 'Thème sombre'} title={dark ? 'Thème clair' : 'Thème sombre'}>
+      {dark ? <Sun /> : <Moon />}
+    </Button>
+  )
+}
+
+function Shell() {
   const [open, setOpen] = useState(false)
-  const online = useOnline()
   const location = useLocation()
   const { can } = useFarm()
 
@@ -276,12 +316,10 @@ export function AppShell() {
             <MenuIcon />
           </Button>
           <Logo className="lg:hidden [&_span]:text-[15px]" />
+          <SearchButton />
           <div className="flex-1" />
-          {!online && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
-              <WifiOff className="size-3.5" /> Hors ligne
-            </span>
-          )}
+          <OfflineSync />
+          <ThemeButton />
           <AlertsBell />
           {can('worker') && location.pathname !== '/saisie' && (
             <Link to="/saisie" className="hidden sm:block">
@@ -294,7 +332,16 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
-        <Outlet />
+        <motion.div
+          key={location.pathname}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
+        </motion.div>
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">

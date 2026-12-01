@@ -1,5 +1,6 @@
 import { Download, Package, Pencil, Plus, Receipt, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
 import { toast } from 'sonner'
 import { Donut, MonthlyBars } from '@/components/charts/charts'
 import { TransactionForm } from '@/components/forms/TransactionForm'
@@ -37,6 +38,7 @@ export default function FinancePage() {
   const since = isoToday(-days + 1)
   const { data: summary, isLoading: loadingSummary } = useFinanceSummary({ date__gte: since })
   const { data = [], isLoading } = useTransactions({ date__gte: since })
+  useCreateParam(useCallback(() => { setEdit(undefined); setOpen(true) }, []))
   const remove = useRemove('transactions', { success: 'Opération supprimée' })
 
   const expenses = (summary?.by_category ?? []).filter((c) => c.kind === 'expense')

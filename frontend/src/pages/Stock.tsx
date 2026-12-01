@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, Boxes, Package, PackagePlus, Pencil, Plus, Scale, Trash2, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
 import { MovementForm, StockItemForm } from '@/components/forms/StockForms'
 import { Kpi } from '@/components/kpi'
 import { PageHeader } from '@/components/page'
@@ -144,6 +145,7 @@ export default function StockPage() {
   const [tab, setTab] = useState<'items' | 'movements'>('items')
   const [move, setMove] = useState<{ open: boolean; item?: string; kind: 'in' | 'out' | 'adjustment' }>({ open: false, kind: 'in' })
 
+  useCreateParam(useCallback(() => setMove({ open: true, kind: 'in' }), []))
   const value = items.reduce((s, i) => s + Number(i.stock_value), 0)
   const low = items.filter((i) => i.is_low)
   const feedKg = items.filter((i) => i.category === 'feed' && i.unit === 'kg').reduce((s, i) => s + Number(i.quantity), 0)

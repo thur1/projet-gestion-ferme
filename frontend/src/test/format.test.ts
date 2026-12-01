@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { daysAgo, delta, isoToday, money, num, pct } from '@/lib/format'
 
-const nbsp = (s: string) => s.replace(/[  ]/g, ' ')
+const nbsp = (s: string) => s.replace(/[\u202f\u00a0]/g, ' ')
 
 describe('format', () => {
   it('formate les nombres à la française', () => {

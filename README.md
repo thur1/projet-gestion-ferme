@@ -17,7 +17,8 @@ reproductif, les stocks et l’économie de chaque lot, avec une saisie terrain 
 | **Stocks** | Articles, journal de mouvements immuable, **coût moyen pondéré**, inventaires, seuils d’alerte, achat → dépense automatique |
 | **Finances** | Recettes / dépenses par catégorie et par lot, graphiques mensuels, structure des charges, export |
 | **Équipe & sécurité** | Organisations → fermes, rôles *Propriétaire / Gestionnaire / Opérateur / Lecteur*, invitation de membres, **journal d’audit** de toutes les écritures |
-| **Terrain** | PWA installable, consultation hors ligne des dernières données, thème clair / sombre |
+| **Terrain** | PWA installable, **saisie hors ligne** (file d’attente sur l’appareil, synchronisation automatique au retour du réseau), consultation hors ligne, formulaires en feuille glissante et tableaux en cartes sur mobile |
+| **Productivité** | Palette de commandes **⌘K / Ctrl K** (ou `/`) : recherche de lots, navigation, actions rapides, changement de ferme ; parcours de démarrage guidé ; thème clair / sombre |
 
 ## Architecture
 
@@ -31,6 +32,7 @@ backend/    Django 5.2 LTS · DRF · SimpleJWT · PostgreSQL (SQLite en dev)
   apps/analytics   KPI, alertes, agenda, exports CSV
   apps/core        socle : modèles de base, rôles, périmètre par ferme, audit, données de démo
 frontend/   React 19 · TypeScript · Vite · Tailwind · TanStack Query · React Hook Form · Recharts · PWA
+            cmdk (palette) · vaul (bottom sheets) · motion (animations) · idb-keyval (file hors ligne)
 ```
 
 Principes :
@@ -78,7 +80,7 @@ Variables du backend : voir `backend/.env.example` (`DATABASE_URL`, `DJANGO_ALLO
 ## Qualité
 
 ```bash
-cd backend && ruff check . && pytest              # 23 tests : droits, stocks, KPI, exports…
+cd backend && ruff check . && pytest              # 24 tests : droits, stocks, KPI, exports, nb de requêtes…
 cd frontend && npm run lint && npm test && npm run build
 ```
 
