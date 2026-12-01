@@ -1,10 +1,15 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DJANGO_DEBUG=false
+COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /uvx /bin/
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DJANGO_DEBUG=false \
+    UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
+    PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Dépendances d'abord (couche mise en cache tant que le lockfile ne change pas)
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 RUN DJANGO_SECRET_KEY=build python manage.py collectstatic --noinput \

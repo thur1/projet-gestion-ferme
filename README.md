@@ -45,16 +45,21 @@ Principes :
 
 ## Démarrage rapide (développement)
 
-Prérequis : Python 3.11+, Node 20+.
+Prérequis : [uv](https://docs.astral.sh/uv/) et Node 20+. Inutile d’installer Python : uv télécharge
+automatiquement la version requise (3.12) et crée l’environnement virtuel.
+
+Installer uv — Windows (PowerShell) : `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+· macOS / Linux : `curl -LsSf https://astral.sh/uv/install.sh | sh`
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-python manage.py migrate
-python manage.py seed_demo        # compte de démonstration
-python manage.py runserver
+uv sync                               # Python 3.12 + dépendances (verrouillées dans uv.lock)
+uv run python manage.py migrate
+uv run python manage.py seed_demo     # compte de démonstration
+uv run python manage.py runserver
 ```
+
+Ajouter une dépendance : `uv add <paquet>` (ou `uv add --dev <paquet>`), le fichier `uv.lock` est mis à jour.
 
 ```bash
 cd frontend
@@ -72,6 +77,7 @@ Documentation interactive de l’API : http://localhost:8000/api/docs/
 ```bash
 DJANGO_SECRET_KEY=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) docker compose up -d --build
 docker compose exec backend python manage.py createsuperuser
+docker compose exec backend python manage.py seed_demo   # optionnel : données de démo
 ```
 
 L’application est servie sur http://localhost:8080 (Nginx sert le frontend et relaie `/api` vers Gunicorn).
@@ -80,7 +86,7 @@ Variables du backend : voir `backend/.env.example` (`DATABASE_URL`, `DJANGO_ALLO
 ## Qualité
 
 ```bash
-cd backend && ruff check . && pytest              # 24 tests : droits, stocks, KPI, exports, nb de requêtes…
+cd backend && uv run ruff check . && uv run pytest              # 24 tests : droits, stocks, KPI, exports, nb de requêtes…
 cd frontend && npm run lint && npm test && npm run build
 ```
 

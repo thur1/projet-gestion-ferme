@@ -1,3 +1,31 @@
+[project]
+name = "agritrack-backend"
+version = "2.0.0"
+description = "API AgriTrack : gestion d'élevage multi-fermes et multi-espèces"
+requires-python = ">=3.12"
+dependencies = [
+    "Django>=5.2,<5.3",
+    "djangorestframework>=3.16,<3.17",
+    "djangorestframework-simplejwt>=5.5,<6",
+    "drf-spectacular>=0.28,<0.31",
+    "django-filter>=25.1",
+    "django-cors-headers>=4.7,<5",
+    "dj-database-url>=2.3",
+    "whitenoise>=6.9,<7",
+    "gunicorn>=23",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["tests.py", "test_*.py"]
