@@ -84,6 +84,7 @@ class StockMovementViewSet(FarmScopedViewSet):
             movement = services.create_movement(item=item, user=request.user, **data)
             if record_expense:
                 Transaction.objects.create(
+                    origin=Transaction.Origin.STOCK_PURCHASE,
                     farm=item.farm, date=movement.date, kind=Transaction.Kind.EXPENSE,
                     category=EXPENSE_CATEGORY.get(item.category, Transaction.Category.SUPPLIES),
                     label=f"Achat {item.name}", amount=round(movement.quantity * movement.unit_cost, 2),

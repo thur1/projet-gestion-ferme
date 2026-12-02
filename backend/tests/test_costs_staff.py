@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -69,33 +69,47 @@ def employee(org_setup, **kw):
     return emp
 
 
-def test_monthly_pay_split_across_assigned_batches(org_setup, client_for):
+def test_labor_is_allocated_from_assignments(org_setup, client_for):
+    """Le salaire d'un salarié affecté à deux lots est imputé à parts égales, jour par jour."""
+    start = TODAY - timedelta(days=9)  # 10 jours inclus
+    lot1 = org_setup["batch"]
+    lot1.start_date = start
+    lot1.save()
     second = Batch.objects.create(farm=org_setup["farm"], species=org_setup["species"], code="L2",
-                                  start_date=TODAY, initial_count=100)
-    emp = employee(org_setup)
-    emp.batches.set([org_setup["batch"], second])
+                                  start_date=start, initial_count=100)
+    emp = employee(org_setup, rate="36500")  # 36 500 / mois = 1 200 par jour
+    emp.batches.set([lot1, second])
     client = client_for(org_setup["owner"])
-    res = client.post(f"/api/employees/{emp.id}/pay/", {"date": str(TODAY), "period": "novembre 2026",
-                                                       "allocation": "batches"}, format="json")
-    assert res.status_code == 201, res.data
-    shares = sorted(float(t["amount"]) for t in res.data)
-    assert shares == [45000.0, 45000.0]
-    assert costs(perf(client, org_setup["batch"]))["labor"] == 45000.0
-    listing = client.get("/api/employees/").json()["results"][0]
-    assert float(listing["total_paid"]) == 90000.0 and listing["batch_codes"] == ["L1", "L2"]
+    assert costs(perf(client, lot1))["labor"] == 6000.0  # 10 jours × 1 200 / 2 lots
+    ledger = client.get(f"/api/analytics/batches/{lot1.id}/ledger/").json()
+    labor_lines = [line for line in ledger if line["origin"] == "labor"]
+    assert sum(line["amount"] for line in labor_lines) == 6000.0
+    assert all(line["source"] == "Affectation du salarié" for line in labor_lines)
 
 
-def test_daily_pay_and_farm_allocation(org_setup, client_for):
+def test_employee_departure_stops_allocation(org_setup, client_for):
+    lot = org_setup["batch"]
+    lot.start_date = TODAY - timedelta(days=9)
+    lot.save()
+    emp = employee(org_setup, rate="36500", end_date=TODAY - timedelta(days=5))
+    emp.batches.set([lot])
+    assert costs(perf(client_for(org_setup["owner"]), lot))["labor"] == 6000.0  # 5 jours × 1 200
+
+
+def test_pay_is_a_cash_expense_not_double_counted(org_setup, client_for):
+    lot = org_setup["batch"]
     emp = employee(org_setup, rate="3000", pay_basis="daily")
+    emp.batches.set([lot])
     client = client_for(org_setup["owner"])
     url = f"/api/employees/{emp.id}/pay/"
-    assert client.post(url, {"date": str(TODAY), "period": "S48", "allocation": "farm"},
-                       format="json").status_code == 400  # jours manquants
-    res = client.post(url, {"date": str(TODAY), "period": "S48", "days": "6", "allocation": "farm"}, format="json")
+    assert client.post(url, {"date": str(TODAY), "period": "S48"}, format="json").status_code == 400  # jours
+    res = client.post(url, {"date": str(TODAY), "period": "S48", "days": "6"}, format="json")
     assert res.status_code == 201 and res.data[0]["batch"] is None and float(res.data[0]["amount"]) == 18000.0
-    no_batch = client.post(url, {"date": str(TODAY), "period": "S49", "days": "5", "allocation": "batches"},
-                           format="json")
-    assert no_batch.status_code == 400
+    assert res.data[0]["origin"] == "payroll"
+    before = perf(client, lot)["expense"]
+    assert costs(perf(client, lot))["labor"] == before  # la paye versée n'est pas ajoutée au lot
+    listing = client.get("/api/employees/").json()["results"][0]
+    assert float(listing["total_paid"]) == 18000.0 and listing["batch_codes"] == ["L1"]
 
 
 def test_salaries_hidden_from_workers(org_setup, member, client_for):

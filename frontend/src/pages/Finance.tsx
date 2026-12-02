@@ -134,7 +134,7 @@ export default function FinancePage() {
                     )}
                   </Td>
                   <Td><Badge tone={t.kind === 'income' ? 'success' : 'neutral'}>{t.category_label}</Badge></Td>
-                  <Td>{t.batch_code ?? '—'}</Td>
+                  <Td>{t.batch_code ?? (t.origin === 'payroll' ? <span className="text-xs text-subtle">Trésorerie (paye)</span> : '—')}</Td>
                   <Td className="text-muted">{t.counterparty || '—'}</Td>
                   <Td align="right" className={cn('font-semibold', t.kind === 'income' && 'text-success')}>
                     {t.kind === 'income' ? '+' : '−'} {money(t.amount, currency, 2)}
@@ -146,7 +146,11 @@ export default function FinancePage() {
                         <Confirm title="Supprimer cette opération ?" onConfirm={() => remove.mutateAsync(t.id)} trigger={(o) => <Button variant="ghost" size="icon" className="size-8 hover:text-danger" aria-label="Supprimer" onClick={o}><Trash2 /></Button>} />
                       </div>
                     )}
-                    {t.is_automatic && <span title="Généré par un achat en stock" className="inline-flex"><Package className="size-4 text-subtle" /></span>}
+                    {t.is_automatic && (
+                      <span title="Opération automatique : se modifie depuis sa source" className="inline-flex items-center gap-1 text-xs text-subtle">
+                        <Package className="size-3.5" /> {t.origin_label}
+                      </span>
+                    )}
                   </Td>
                 </Tr>
               ))}

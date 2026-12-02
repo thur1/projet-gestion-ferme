@@ -22,6 +22,7 @@ from .serializers import (
     ReproductionEventSerializer,
     SpeciesSerializer,
 )
+from .services import sync_batch_purchase, sync_health_cost
 
 
 class SpeciesViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -41,20 +42,14 @@ class BatchViewSet(FarmScopedViewSet):
     ordering_fields = ["start_date", "code", "current_count"]
 
     def perform_create(self, serializer):
-        purchase_cost = serializer.validated_data.pop("purchase_cost", None)
         with transaction.atomic():
             super().perform_create(serializer)
-            batch = serializer.instance
-            if purchase_cost:
-                Transaction.objects.create(
-                    farm=batch.farm, batch=batch, date=batch.start_date, kind=Transaction.Kind.EXPENSE,
-                    category=Transaction.Category.ANIMALS, label=f"Achat des animaux — lot {batch.code}",
-                    amount=purchase_cost, quantity=batch.initial_count, created_by=self.request.user,
-                )
+            sync_batch_purchase(serializer.instance, self.request.user)
 
     def perform_update(self, serializer):
-        serializer.validated_data.pop("purchase_cost", None)
-        super().perform_update(serializer)
+        with transaction.atomic():
+            super().perform_update(serializer)
+            sync_batch_purchase(serializer.instance, self.request.user)
 
     def get_queryset(self):
         last_log = DailyLog.objects.filter(batch=OuterRef("pk")).order_by("-date").values("date")[:1]
@@ -100,6 +95,7 @@ class BatchViewSet(FarmScopedViewSet):
             notes = f"Poids vif moyen : {data['avg_weight_kg']} kg. {notes}".strip()
         with transaction.atomic():
             sale = Transaction.objects.create(
+                origin=Transaction.Origin.SALE,
                 farm=batch.farm, batch=batch, date=data["date"], kind=Transaction.Kind.INCOME,
                 category=BatchSaleSerializer.KINDS[data["kind"]], label=f"{labels[data['kind']]} — lot {batch.code}",
                 amount=data["amount"], quantity=data["quantity"], animals_out=heads,
@@ -199,6 +195,7 @@ class HealthEventViewSet(FarmScopedViewSet):
     ordering_fields = ["date"]
 
     def _sync_stock(self, event):
+        sync_health_cost(event, self.request.user)
         done = event.status == HealthEvent.Status.DONE
         sync_consumption(
             source=event, field="health_event", item=event.stock_item if done else None,

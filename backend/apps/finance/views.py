@@ -31,8 +31,9 @@ class TransactionViewSet(FarmScopedViewSet):
 
     def perform_update(self, serializer):
         tx = serializer.instance
-        if tx.stock_movement_id:
-            raise ValidationError({"detail": "Opération générée par un achat de stock : non modifiable."})
+        if tx.is_automatic:
+            raise ValidationError({"detail": f"Opération automatique ({tx.get_origin_display().lower()}) : "
+                                             "modifiez-la depuis sa source."})
         data = serializer.validated_data
         if tx.animals_out and (data.get("batch", tx.batch) != tx.batch or data.get("kind", tx.kind) != tx.kind):
             raise ValidationError({"detail": (
@@ -41,8 +42,9 @@ class TransactionViewSet(FarmScopedViewSet):
         super().perform_update(serializer)
 
     def perform_destroy(self, instance):
-        if instance.stock_movement_id:
-            raise ValidationError({"detail": "Annulez le mouvement de stock d'origine."})
+        if instance.is_automatic:
+            raise ValidationError({"detail": f"Opération automatique ({instance.get_origin_display().lower()}) : "
+                                             "supprimez ou modifiez sa source."})
         super().perform_destroy(instance)
 
     @action(detail=False, methods=["get"])

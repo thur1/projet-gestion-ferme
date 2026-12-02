@@ -7,9 +7,8 @@ import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useFarm } from '@/context/farm'
 import { useBuildings, useSave, useSpecies } from '@/hooks/api'
-import { isoToday, currencySymbol } from '@/lib/format'
+import { currencySymbol, isoToday, money, num } from '@/lib/format'
 import { BUILDING_FIT, buildingFits, SPECIES_META } from '@/lib/labels'
-import { num } from '@/lib/format'
 import type { Batch, SpeciesCategory } from '@/lib/types'
 import { BuildingForm } from './BuildingForm'
 import { clean, handleApiError } from './util'
@@ -26,10 +25,10 @@ interface Values {
   initial_avg_weight_kg: string
   target_end_date: string
   notes: string
-  purchase_cost: string
+  purchase_unit_cost: string
 }
 
-const FIELDS = ['code', 'name', 'species', 'building', 'breed', 'start_date', 'initial_count', 'initial_age_days', 'initial_avg_weight_kg', 'target_end_date', 'notes', 'purchase_cost']
+const FIELDS = ['code', 'name', 'species', 'building', 'breed', 'start_date', 'initial_count', 'initial_age_days', 'initial_avg_weight_kg', 'target_end_date', 'notes', 'purchase_unit_cost']
 
 export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpenChange: (o: boolean) => void; batch?: Batch }) {
   const { farmId, currency, can } = useFarm()
@@ -45,9 +44,9 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
           code: batch.code, name: batch.name, species: batch.species, building: batch.building ?? '', breed: batch.breed,
           start_date: batch.start_date, initial_count: batch.initial_count, initial_age_days: batch.initial_age_days,
           initial_avg_weight_kg: batch.initial_avg_weight_kg ?? '', target_end_date: batch.target_end_date ?? '', notes: batch.notes,
-          purchase_cost: '',
+          purchase_unit_cost: batch.purchase_unit_cost ?? '',
         }
-      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: '' as unknown as number, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '', purchase_cost: '' },
+      : { code: '', name: '', species: '', building: '', breed: '', start_date: isoToday(), initial_count: '' as unknown as number, initial_age_days: 0, initial_avg_weight_kg: '', target_end_date: '', notes: '', purchase_unit_cost: '' },
   })
 
   const grouped = Object.entries(
@@ -68,6 +67,7 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
   const building = buildings.find((b) => b.id === watch('building'))
   const free = building ? building.capacity - building.occupancy + (batch?.building === building.id ? batch.current_count : 0) : null
   const count = Number(watch('initial_count') || 0)
+  const unitPrice = Number(watch('purchase_unit_cost') || 0)
   const option = (b: (typeof buildings)[number]) => (
     <option key={b.id} value={b.id}>
       {b.name} — {num(Math.max(b.capacity - b.occupancy, 0))} place(s) libre(s) sur {num(b.capacity)}
@@ -76,8 +76,7 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
 
   const submit = handleSubmit(async (v) => {
     try {
-      const body: Record<string, unknown> = clean({ ...v, farm: farmId }, ['building', 'initial_avg_weight_kg', 'target_end_date', 'purchase_cost'])
-      if (batch) delete body.purchase_cost
+      const body: Record<string, unknown> = clean({ ...v, farm: farmId }, ['building', 'initial_avg_weight_kg', 'target_end_date', 'purchase_unit_cost'])
       const res = await save.mutateAsync(body)
       onOpenChange(false)
       if (!batch) navigate(`/lots/${res.id}`)
@@ -173,16 +172,18 @@ export function BatchForm({ open, onOpenChange, batch }: { open: boolean; onOpen
         <Field label="Sortie prévue">
           <Input type="date" {...register('target_end_date')} />
         </Field>
-        {!batch && (
-          <Field
-            label={`Coût d’achat des animaux (${currencySymbol(currency)})`}
-            error={errors.purchase_cost?.message}
-            hint="Montant total payé : enregistré comme dépense du lot et pris en compte dans sa marge."
-            className="sm:col-span-2"
-          >
-            <Input type="number" min={0} step="0.01" inputMode="decimal" placeholder="Optionnel" {...register('purchase_cost')} />
-          </Field>
-        )}
+        <Field
+          label={`Prix d’achat par tête (${currencySymbol(currency)})`}
+          error={errors.purchase_unit_cost?.message}
+          hint={
+            unitPrice > 0 && count > 0
+              ? `Total : ${money(unitPrice * count, currency)} — enregistré automatiquement comme dépense « achat des animaux » du lot.`
+              : 'Prix payé par animal (poussin, porcelet, alevin…). La dépense du lot est créée et tenue à jour automatiquement.'
+          }
+        >
+          <Input type="number" min={0} step="0.01" inputMode="decimal" placeholder="Ex. 450" {...register('purchase_unit_cost')} />
+        </Field>
+        <div className="hidden sm:block" />
         <Field label="Notes" className="sm:col-span-2">
           <Textarea {...register('notes')} />
         </Field>

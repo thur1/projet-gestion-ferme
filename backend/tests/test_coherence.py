@@ -50,5 +50,5 @@ def test_demo_in_cfa_is_flagged_and_converted():
     org = Organization.objects.get()
     assert org.is_demo and org.currency == "XOF"
     chicks = Transaction.objects.get(batch__code="PC-2611", category="animals")
-    assert chicks.amount == Decimal("1196466")  # 4 800 × 0,38 € = 1 824 € × 655,957
+    assert chicks.amount == Decimal("1195200")  # 0,38 € → 249 F CFA par poussin × 4 800
     assert Batch.objects.filter(farm__organization=org).exists()

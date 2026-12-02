@@ -21,6 +21,7 @@ class Employee(BaseModel):
         "montant (par mois ou par jour)", max_digits=12, decimal_places=2, validators=[MinValueValidator(0)]
     )
     start_date = models.DateField("date d'embauche", null=True, blank=True)
+    end_date = models.DateField("date de départ", null=True, blank=True)
     is_active = models.BooleanField("en poste", default=True)
     batches = models.ManyToManyField(
         "livestock.Batch", related_name="employees", blank=True, verbose_name="lots suivis",

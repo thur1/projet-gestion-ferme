@@ -97,6 +97,10 @@ class Batch(TrackedModel):
     initial_avg_weight_kg = models.DecimalField(
         "poids moyen à l'entrée (kg)", max_digits=8, decimal_places=3, null=True, blank=True
     )
+    purchase_unit_cost = models.DecimalField(
+        "prix d'achat par tête", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Génère et tient à jour la dépense « achat des animaux » du lot (effectif initial × prix).",
+    )
     target_end_date = models.DateField("date de sortie prévue", null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     end_date = models.DateField("date de clôture", null=True, blank=True)
@@ -178,6 +182,10 @@ class HealthEvent(TrackedModel):
     )
     stock_quantity = models.DecimalField(
         "quantité prélevée", max_digits=10, decimal_places=3, null=True, blank=True
+    )
+    cost = models.DecimalField(
+        "coût hors stock", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Honoraires, produit acheté pour l'occasion… : enregistré comme dépense santé du lot.",
     )
     notes = models.TextField(blank=True)
 

@@ -11,6 +11,7 @@ import {
   Plus,
   Scale,
   Trash2,
+  TriangleAlert,
   Undo2,
   Wallet,
   Wheat,
@@ -27,7 +28,7 @@ import { HealthForm } from '@/components/forms/HealthForm'
 import { SaleForm } from '@/components/forms/SaleForm'
 import { ReproForm } from '@/components/forms/ReproForm'
 import { TransactionForm } from '@/components/forms/TransactionForm'
-import { CostBreakdown, UnpricedWarning } from '@/components/costs'
+import { COST_COLORS, CostBreakdown, UnpricedWarning } from '@/components/costs'
 import { Kpi } from '@/components/kpi'
 import { SpeciesIcon } from '@/components/species'
 import { Badge } from '@/components/ui/badge'
@@ -41,18 +42,18 @@ import { Table, Td, Th, Tr } from '@/components/ui/table'
 import { useFarm } from '@/context/farm'
 import {
   useBatch,
+  useBatchLedger,
   useBatchPerformance,
   useDailyLogs,
   useHealthEvents,
   useRemove,
   useReproEvents,
-  useTransactions,
 } from '@/hooks/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { date, money, num, pct, moneyShort } from '@/lib/format'
 import { CLOSING_REASONS } from '@/lib/labels'
-import type { Batch, BatchPerformance, DailyLog } from '@/lib/types'
+import type { Batch, BatchPerformance, DailyLog, LedgerLine } from '@/lib/types'
 
 type Tab = 'performance' | 'journal' | 'sante' | 'repro' | 'economie'
 
@@ -184,7 +185,7 @@ function Journal({ batch }: { batch: Batch }) {
 }
 
 function HealthTab({ batch }: { batch: Batch }) {
-  const { can } = useFarm()
+  const { can, finance, currency } = useFarm()
   const { data = [] } = useHealthEvents({ batch: batch.id })
   const [open, setOpen] = useState(false)
   return (
@@ -193,7 +194,7 @@ function HealthTab({ batch }: { batch: Batch }) {
       <div className="mt-3">
         {data.length === 0 ? <EmptyState icon={HeartPulse} title="Aucun événement sanitaire" /> : (
           <Table>
-            <thead><tr><Th>Date</Th><Th>Type</Th><Th>Intitulé</Th><Th>Produit</Th><Th>Délai d’attente</Th><Th>Statut</Th></tr></thead>
+            <thead><tr><Th>Date</Th><Th>Type</Th><Th>Intitulé</Th><Th>Produit</Th><Th>Délai d’attente</Th>{finance && <Th align="right">Coût</Th>}<Th>Statut</Th></tr></thead>
             <tbody>
               {data.map((e) => (
                 <Tr key={e.id}>
@@ -202,6 +203,7 @@ function HealthTab({ batch }: { batch: Batch }) {
                   <Td className="font-medium">{e.title}</Td>
                   <Td className="text-muted">{e.product || '—'}</Td>
                   <Td>{e.withdrawal_end ? `jusqu’au ${date(e.withdrawal_end)}` : '—'}</Td>
+                  {finance && <Td align="right">{e.cost ? money(e.cost, currency) : '—'}</Td>}
                   <Td><Badge tone={e.status === 'done' ? 'success' : e.status === 'planned' ? 'info' : 'neutral'}>{e.status_label}</Badge></Td>
                 </Tr>
               ))}
@@ -246,10 +248,13 @@ function ReproTab({ batch }: { batch: Batch }) {
   )
 }
 
-function EconomyTab({ batch, perf }: { batch: Batch; perf?: BatchPerformance }) {
+function EconomyTab({ batch, perf, onEditBatch }: { batch: Batch; perf?: BatchPerformance; onEditBatch: () => void }) {
   const { currency, can } = useFarm()
-  const { data = [] } = useTransactions({ batch: batch.id })
+  const { data: ledger = [], isLoading } = useBatchLedger(batch.id)
   const [open, setOpen] = useState(false)
+  const [family, setFamily] = useState<'all' | LedgerLine['family'] | 'income'>('all')
+  const rows = ledger.filter((l) => family === 'all' || (family === 'income' ? l.kind === 'income' : l.kind === 'expense' && l.family === family))
+  const missingPurchase = !batch.purchase_unit_cost
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="p-5">
@@ -275,32 +280,78 @@ function EconomyTab({ batch, perf }: { batch: Batch; perf?: BatchPerformance }) 
           </p>
           <ul className="mt-1.5 list-disc space-y-1 pl-4">
             <li><strong>Recettes</strong> : ventes imputées au lot dans Finances.</li>
-            <li><strong>Achat, main-d’œuvre, autres</strong> : dépenses imputées au lot (paye des salariés qui le suivent comprise).</li>
+            <li><strong>Achat des animaux</strong> : effectif initial × prix d’achat par tête (modifiable dans le lot).</li>
+            <li><strong>Main-d’œuvre</strong> : salaire des employés affectés au lot, réparti automatiquement jour par jour.</li>
+            <li><strong>Santé</strong> : produits prélevés du stock et coût des soins (honoraires).</li>
             <li><strong>Consommations</strong> : aliments et produits vétérinaires prélevés du stock lors des saisies et des soins, valorisés au coût moyen d’achat.</li>
           </ul>
           <p className="mt-1.5">Tant qu’aucune vente n’est enregistrée, la marge est négative : elle reflète les coûts déjà engagés.</p>
         </div>
       </Card>
-      <Card className="overflow-hidden lg:col-span-2">
-        <CardHeader title="Opérations imputées" action={can('manager') && <Button size="sm" onClick={() => setOpen(true)}><Plus /> Opération</Button>} />
-        <div className="mt-3">
-          {data.length === 0 ? <EmptyState icon={Wallet} title="Aucune opération imputée" /> : (
-            <Table>
-              <thead><tr><Th>Date</Th><Th>Libellé</Th><Th>Catégorie</Th><Th align="right">Montant</Th></tr></thead>
-              <tbody>
-                {data.map((t) => (
-                  <Tr key={t.id}>
-                    <Td>{date(t.date)}</Td>
-                    <Td className="font-medium">{t.label}</Td>
-                    <Td className="text-muted">{t.category_label}</Td>
-                    <Td align="right" className={cn('font-medium', t.kind === 'income' ? 'text-success' : '')}>{t.kind === 'income' ? '+' : '−'} {money(t.amount, currency, 2)}</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </div>
-      </Card>
+      <div className="space-y-4 lg:col-span-2">
+        {missingPurchase && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-warning/30 bg-warning-soft px-4 py-3 text-[13px] sm:flex-row sm:items-center">
+            <TriangleAlert className="size-4 shrink-0 text-warning" />
+            <p className="flex-1 text-fg/80">
+              <strong className="text-fg">Prix d’achat des animaux non renseigné.</strong> Sans lui, le coût de revient et la marge du lot sont sous-estimés.
+            </p>
+            {can('manager') && <Button size="sm" variant="secondary" onClick={onEditBatch}>Renseigner le prix</Button>}
+          </div>
+        )}
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="Journal des recettes et des coûts"
+            description="Tout ce qui compose le résultat du lot, enregistré automatiquement depuis les saisies, soins, stocks, salariés et ventes."
+            action={can('manager') && <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><Plus /> Autre dépense</Button>}
+          />
+          <div className="mt-3 overflow-x-auto px-5">
+            <Segmented
+              value={family}
+              onChange={setFamily}
+              options={[
+                { value: 'all', label: 'Tout', count: ledger.length },
+                { value: 'income', label: 'Recettes' },
+                { value: 'animals', label: 'Achat' },
+                { value: 'feed', label: 'Aliment' },
+                { value: 'health', label: 'Santé' },
+                { value: 'labor', label: 'Main-d’œuvre' },
+                { value: 'other', label: 'Autres' },
+              ]}
+            />
+          </div>
+          <div className="mt-3">
+            {isLoading ? <div className="p-5"><Skeleton className="h-40" /></div> : rows.length === 0 ? (
+              <EmptyState icon={Wallet} title="Aucune ligne" description="Les coûts apparaissent dès la première saisie, le premier soin ou l’affectation d’un salarié." />
+            ) : (
+              <Table>
+                <thead><tr><Th>Date</Th><Th>Libellé</Th><Th>Origine</Th><Th align="right">Montant</Th></tr></thead>
+                <tbody>
+                  {rows.map((l, idx) => (
+                    <Tr key={`${l.origin}-${l.transaction ?? idx}`}>
+                      <Td className="text-muted">{l.period ? date(`${l.period}-01`, 'MMM yyyy') : date(l.date)}</Td>
+                      <Td className="whitespace-normal">
+                        <p className="flex items-center gap-2 font-medium">
+                          <span className="size-2 shrink-0 rounded-full" style={{ background: l.kind === 'income' ? 'hsl(var(--success))' : COST_COLORS[l.family] }} />
+                          {l.label}
+                        </p>
+                        {l.unpriced && <p className="text-xs text-warning">Article sans prix d’achat : coût non compté</p>}
+                      </Td>
+                      <Td className="whitespace-normal"><Badge tone={l.editable ? 'neutral' : 'info'} className="whitespace-normal">{l.source}</Badge></Td>
+                      <Td align="right" className={cn('font-medium', l.kind === 'income' && 'text-success')}>
+                        {l.kind === 'income' ? '+' : '−'} {money(l.amount, currency)}
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </div>
+          <p className="border-t border-border px-5 py-3 text-xs text-subtle">
+            Aliments et produits : quantités prélevées du stock × prix moyen d’achat, regroupées par mois. Main-d’œuvre : salaire des
+            employés affectés au lot, réparti jour par jour entre leurs lots. N’utilisez « Autre dépense » que pour ce qui n’est pas déjà suivi (transport, énergie dédiée…).
+          </p>
+        </Card>
+      </div>
       <TransactionForm open={open} onOpenChange={setOpen} batchId={batch.id} />
     </div>
   )
@@ -432,7 +483,7 @@ export default function BatchDetailPage() {
       {tab === 'journal' && <Journal batch={batch} />}
       {tab === 'sante' && <HealthTab batch={batch} />}
       {tab === 'repro' && <ReproTab batch={batch} />}
-      {tab === 'economie' && finance && <EconomyTab batch={batch} perf={perf} />}
+      {tab === 'economie' && finance && <EconomyTab batch={batch} perf={perf} onEditBatch={() => setEdit(true)} />}
 
       <p className="mt-6 flex items-center gap-1.5 text-xs text-subtle"><Wheat className="size-3.5" /> Aliment total : {num(perf?.feed_total_kg)} kg {perf?.feed_per_head_day_g && `· ${num(perf.feed_per_head_day_g)} g/tête/jour`}</p>
 

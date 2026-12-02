@@ -5,6 +5,14 @@ from apps.core.models import TrackedModel
 
 
 class Transaction(TrackedModel):
+    class Origin(models.TextChoices):
+        MANUAL = "manual", "Saisie manuelle"
+        STOCK_PURCHASE = "stock_purchase", "Achat de stock"
+        BATCH_PURCHASE = "batch_purchase", "Achat des animaux du lot"
+        HEALTH = "health", "Soin / visite vétérinaire"
+        PAYROLL = "payroll", "Paye du personnel"
+        SALE = "sale", "Vente guidée"
+
     class Kind(models.TextChoices):
         EXPENSE = "expense", "Dépense"
         INCOME = "income", "Recette"
@@ -43,6 +51,12 @@ class Transaction(TrackedModel):
     )
     counterparty = models.CharField("client / fournisseur", max_length=120, blank=True)
     reference = models.CharField("référence", max_length=60, blank=True)
+    origin = models.CharField("origine", max_length=15, choices=Origin.choices, default=Origin.MANUAL,
+                              editable=False)
+    health_event = models.OneToOneField(
+        "livestock.HealthEvent", on_delete=models.CASCADE, null=True, blank=True, related_name="transaction",
+        editable=False,
+    )
     employee = models.ForeignKey(
         "staff.Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="payments",
         editable=False, verbose_name="salarié",
@@ -61,6 +75,11 @@ class Transaction(TrackedModel):
 
     def __str__(self) -> str:
         return f"{self.label} ({self.amount})"
+
+    @property
+    def is_automatic(self) -> bool:
+        """Opération générée par l'application : se modifie depuis sa source (lot, stock, soin…)."""
+        return self.origin in {self.Origin.STOCK_PURCHASE, self.Origin.BATCH_PURCHASE, self.Origin.HEALTH}
 
     @property
     def signed_amount(self):

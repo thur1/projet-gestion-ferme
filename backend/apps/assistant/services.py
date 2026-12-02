@@ -18,10 +18,10 @@ from django.utils import timezone
 from apps.core import audit
 from apps.core.models import AuditLog
 from apps.farms.models import Building, Farm
-from apps.finance.models import Transaction
 from apps.inventory import services as stock
 from apps.inventory.models import StockItem, StockMovement
 from apps.livestock.models import Batch, Species
+from apps.livestock.services import sync_batch_purchase
 from apps.livestock.species_catalog import SPECIES
 
 from .schemas import SetupProposal
@@ -214,12 +214,9 @@ def apply_proposal(farm: Farm, proposal: SetupProposal, user) -> dict:
         )
         used.add(code.lower())
         if lot.purchase_cost and lot.purchase_cost > 0:
-            Transaction.objects.create(
-                farm=farm, batch=batch, date=start, kind=Transaction.Kind.EXPENSE,
-                category=Transaction.Category.ANIMALS, label=f"Achat des animaux — lot {code}",
-                amount=Decimal(str(lot.purchase_cost)).quantize(Decimal("0.01")), quantity=lot.initial_count,
-                created_by=user,
-            )
+            batch.purchase_unit_cost = (Decimal(str(lot.purchase_cost)) / batch.initial_count).quantize(Decimal("0.01"))
+            batch.save(update_fields=["purchase_unit_cost"])
+            sync_batch_purchase(batch, user)
         audit.record(user=user, action=AuditLog.Action.CREATE, instance=batch, farm=farm,
                      changes={"source": "assistant IA"})
         created["batches"] += 1

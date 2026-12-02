@@ -89,8 +89,57 @@ def batch_consumption(batches) -> dict:
     return result
 
 
-def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=None, consumption=None) -> dict:
-    """KPI d'un lot. `logs`, `tx` et `consumption` peuvent être pré-calculés (tableau de bord)."""
+# --------------------------------------------------------------- Main-d'œuvre
+def employee_daily_cost(employee) -> Decimal:
+    """Coût journalier calendaire d'un salarié (journaliers : 26 jours travaillés par mois)."""
+    monthly = employee.pay_rate if employee.pay_basis == "monthly" else employee.pay_rate * 26
+    return monthly * 12 / Decimal(365)
+
+
+def labor_costs(batches) -> dict:
+    """Main-d'œuvre imputée automatiquement à chaque lot.
+
+    Chaque jour, le coût journalier d'un salarié est réparti à parts égales entre les lots qu'il suit et
+    qui sont en cours ce jour-là (entre son embauche et son départ). Résultat par lot : total et détail
+    par mois et par salarié.
+    """
+    from apps.staff.models import Employee
+
+    today = timezone.localdate()
+    wanted = {b.pk for b in batches}
+    result: dict = defaultdict(lambda: {"total": Decimal(0), "lines": defaultdict(Decimal)})
+    employees = Employee.objects.filter(batches__in=wanted).distinct().prefetch_related("batches")
+    for emp in employees:
+        daily = employee_daily_cost(emp)
+        if daily <= 0:
+            continue
+        emp_start = emp.start_date or date.min
+        emp_end = emp.end_date or today
+        intervals = {}
+        for b in emp.batches.all():
+            start, end = max(b.start_date, emp_start), min(b.end_date or today, emp_end, today)
+            if start <= end:
+                intervals[b.pk] = (start, end)
+        if not intervals or not wanted & intervals.keys():
+            continue
+        first = min(s for s, _ in intervals.values())
+        last = max(e for _, e in intervals.values())
+        day = first
+        while day <= last:
+            active = [pk for pk, (s, e) in intervals.items() if s <= day <= e]
+            share = daily / len(active) if active else 0
+            for pk in active:
+                if pk in wanted:
+                    entry = result[pk]
+                    entry["total"] += share
+                    entry["lines"][(day.strftime("%Y-%m"), str(emp))] += share
+            day += timedelta(days=1)
+    return result
+
+
+def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=None, consumption=None,
+                      labor=None) -> dict:
+    """KPI d'un lot. `logs`, `tx`, `consumption` et `labor` peuvent être pré-calculés (tableau de bord)."""
     today = timezone.localdate()
     logs = sorted(logs, key=lambda log: log.date) if logs is not None else list(batch.logs.order_by("date"))
     end = batch.end_date or today
@@ -166,8 +215,11 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
         families[TX_FAMILY.get(category, "other")] += amount
     for family, amount in consumption["by_family"].items():
         families[family] += amount
+    if labor is None:
+        labor = labor_costs([batch]).get(batch.pk, {}).get("total", Decimal(0))
+    families["labor"] += labor
     income = tx.get("income") or Decimal(0)
-    expense = (tx.get("expense") or Decimal(0)) + consumption_cost
+    expense = (tx.get("expense") or Decimal(0)) + consumption_cost + labor
     margin = income - expense
 
     unit_cost = None
@@ -273,6 +325,7 @@ def farm_dashboard(farm: Farm, days: int = 30, lots=None, finance: bool = True) 
     )
     finance_by_batch = batch_finance(active)
     consumption = batch_consumption(active)
+    labor = labor_costs(active)
     headcount = sum(b.current_count for b in active)
 
     by_category: dict[str, dict] = {}
@@ -317,7 +370,8 @@ def farm_dashboard(farm: Farm, days: int = 30, lots=None, finance: bool = True) 
     batches = []
     for b in active:
         perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance_by_batch.get(b.pk, {}),
-                                 consumption=consumption.get(b.pk) or empty_consumption())
+                                 consumption=consumption.get(b.pk) or empty_consumption(),
+                                 labor=labor[b.pk]["total"] if b.pk in labor else Decimal(0))
         perf.update({
             "species_name": b.species.name, "species_category": b.species.category,
             "building_name": b.building.name if b.building_id else None,
@@ -472,11 +526,59 @@ def farm_profitability(farm: Farm, include_closed: bool = True, lots=None) -> li
     batches = list(qs.order_by("-start_date"))
     finance_by_batch = batch_finance(batches)
     consumption = batch_consumption(batches)
+    labor = labor_costs(batches)
     rows = []
     for b in batches:
         perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance_by_batch.get(b.pk, {}),
-                                 consumption=consumption.get(b.pk) or empty_consumption())
+                                 consumption=consumption.get(b.pk) or empty_consumption(),
+                                 labor=labor[b.pk]["total"] if b.pk in labor else Decimal(0))
         perf.update({"species_name": b.species.name, "species_category": b.species.category, "status": b.status,
                      "name": b.name, "start_date": b.start_date.isoformat()})
         rows.append(perf)
     return rows
+
+
+# ------------------------------------------------------------ Journal du lot
+SOURCE_LABEL = {"daily_log": "Saisie journalière", "health_event": "Soin / vaccination", "manual": "Sortie de stock"}
+
+
+def batch_ledger(batch: Batch) -> list[dict]:
+    """Toutes les recettes et tous les coûts d'un lot, avec leur origine (somme = compte de résultat)."""
+    from calendar import monthrange
+
+    from apps.finance.models import Transaction as Tx
+
+    today = timezone.localdate()
+    lines: list[dict] = []
+    for t in batch.transactions.all():
+        lines.append({
+            "date": t.date.isoformat(), "kind": t.kind, "family": TX_FAMILY.get(t.category, "other"),
+            "label": t.label, "source": t.get_origin_display(), "origin": t.origin, "amount": _f(t.amount),
+            "transaction": str(t.pk), "editable": not t.is_automatic and t.origin != Tx.Origin.SALE,
+        })
+    # Consommations de stock regroupées par mois, article et origine
+    grouped: dict = defaultdict(lambda: {"qty": Decimal(0), "amount": Decimal(0), "unpriced": False})
+    outflows = batch.stock_movements.filter(kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS])
+    for m in outflows.select_related("item"):
+        source = "daily_log" if m.daily_log_id else "health_event" if m.health_event_id else "manual"
+        key = (m.date.strftime("%Y-%m"), m.item.name, m.item.unit, m.item.category, source)
+        grouped[key]["qty"] += abs(m.delta)
+        grouped[key]["amount"] += abs(m.delta) * (m.unit_cost or 0)
+        grouped[key]["unpriced"] |= not m.unit_cost
+    for (month, name, unit, category, source), g in grouped.items():
+        year, mon = map(int, month.split("-"))
+        last = min(date(year, mon, monthrange(year, mon)[1]), today)
+        lines.append({
+            "date": last.isoformat(), "kind": "expense", "family": STOCK_FAMILY.get(category, "other"),
+            "label": f"{name} — {fr_num(g['qty'])} {unit}", "source": SOURCE_LABEL[source], "origin": "stock",
+            "amount": _f(g["amount"]), "unpriced": g["unpriced"], "period": month, "editable": False,
+        })
+    for (month, employee), amount in labor_costs([batch]).get(batch.pk, {"lines": {}})["lines"].items():
+        year, mon = map(int, month.split("-"))
+        last = min(date(year, mon, monthrange(year, mon)[1]), today)
+        lines.append({
+            "date": last.isoformat(), "kind": "expense", "family": "labor", "label": f"Salaire {employee}",
+            "source": "Affectation du salarié", "origin": "labor", "amount": _f(amount), "period": month,
+            "editable": False,
+        })
+    return sorted(lines, key=lambda line: line["date"], reverse=True)

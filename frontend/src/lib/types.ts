@@ -123,6 +123,8 @@ export interface Batch {
   initial_count: number
   initial_age_days: number
   initial_avg_weight_kg: string | null
+  purchase_unit_cost: string | null
+  purchase_total: number | null
   target_end_date: string | null
   status: 'active' | 'closed'
   status_label: string
@@ -178,6 +180,7 @@ export interface HealthEvent {
   stock_item: UUID | null
   stock_item_name: string | null
   stock_quantity: string | null
+  cost: string | null
   notes: string
   recorded_by: string | null
 }
@@ -260,6 +263,8 @@ export interface Transaction {
   animals_out: number | null
   employee: UUID | null
   employee_name: string | null
+  origin: 'manual' | 'stock_purchase' | 'batch_purchase' | 'health' | 'payroll' | 'sale'
+  origin_label: string
   counterparty: string
   reference: string
   notes: string
@@ -395,6 +400,7 @@ export interface Employee {
   pay_basis_label: string
   pay_rate: string
   start_date: string | null
+  end_date: string | null
   is_active: boolean
   batches: UUID[]
   batch_codes: string[]
@@ -409,4 +415,18 @@ export type Profitability = BatchPerformance & {
   status: 'active' | 'closed'
   name: string
   start_date: string
+}
+
+export interface LedgerLine {
+  date: string
+  kind: 'income' | 'expense'
+  family: 'animals' | 'feed' | 'health' | 'labor' | 'other'
+  label: string
+  source: string
+  origin: string
+  amount: number
+  transaction?: UUID
+  editable: boolean
+  unpriced?: boolean
+  period?: string
 }

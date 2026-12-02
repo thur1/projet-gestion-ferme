@@ -8,7 +8,6 @@ import { SpeciesIcon } from '@/components/species'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
-import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
 import { useBatches, useSave } from '@/hooks/api'
 import { api, ApiError } from '@/lib/api'
@@ -24,15 +23,15 @@ export function EmployeeForm({ open, onOpenChange, employee }: { open: boolean; 
   const [lots, setLots] = useState<string[]>(employee?.batches ?? [])
   const { register, handleSubmit, watch, setError, formState: { errors, isSubmitting } } = useForm({
     values: employee
-      ? { first_name: employee.first_name, last_name: employee.last_name, position: employee.position, phone: employee.phone, pay_basis: employee.pay_basis, pay_rate: employee.pay_rate, start_date: employee.start_date ?? '', is_active: employee.is_active, notes: employee.notes }
-      : { first_name: '', last_name: '', position: '', phone: '', pay_basis: 'monthly' as Employee['pay_basis'], pay_rate: '', start_date: '', is_active: true, notes: '' },
+      ? { first_name: employee.first_name, last_name: employee.last_name, position: employee.position, phone: employee.phone, pay_basis: employee.pay_basis, pay_rate: employee.pay_rate, start_date: employee.start_date ?? '', end_date: employee.end_date ?? '', is_active: employee.is_active, notes: employee.notes }
+      : { first_name: '', last_name: '', position: '', phone: '', pay_basis: 'monthly' as Employee['pay_basis'], pay_rate: '', start_date: '', end_date: '', is_active: true, notes: '' },
   })
   const basis = watch('pay_basis')
   const toggle = (id: string) => setLots((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
 
   const submit = handleSubmit(async (v) => {
     try {
-      await save.mutateAsync(clean({ ...v, farm: farmId, batches: lots }, ['start_date']))
+      await save.mutateAsync(clean({ ...v, farm: farmId, batches: lots, is_active: !v.end_date || v.end_date >= isoToday() }, ['start_date', 'end_date']))
       onOpenChange(false)
     } catch (e) {
       handleApiError(e, setError, ['first_name', 'last_name', 'position', 'phone', 'pay_basis', 'pay_rate', 'start_date'])
@@ -63,13 +62,15 @@ export function EmployeeForm({ open, onOpenChange, employee }: { open: boolean; 
           <Input type="number" min={0} step="0.01" inputMode="decimal" {...register('pay_rate', { required: 'Requis' })} />
         </Field>
         <Field label="Date d’embauche"><Input type="date" {...register('start_date')} /></Field>
-        {employee && (
-          <label className="flex items-center gap-2 self-end pb-2.5 text-sm">
-            <input type="checkbox" className="size-4 accent-[hsl(var(--primary))]" {...register('is_active')} /> En poste
-          </label>
-        )}
+        <Field label="Date de départ" hint="Arrête l’imputation de son salaire aux lots">
+          <Input type="date" {...register('end_date')} />
+        </Field>
         <div className="sm:col-span-2">
-          <p className="mb-1.5 text-[13px] font-medium">Lots suivis</p>
+          <p className="text-[13px] font-medium">Lots suivis</p>
+          <p className="mb-2 text-xs text-muted">
+            Son salaire est imputé automatiquement à ces lots, réparti à parts égales chaque jour où ils sont en cours. Sans lot, il reste
+            une charge de la ferme.
+          </p>
           {batches.length === 0 ? (
             <p className="text-xs text-subtle">Aucun lot en cours.</p>
           ) : (
@@ -102,7 +103,6 @@ export function PayDialog({ open, onOpenChange, employee }: { open: boolean; onO
   const [period, setPeriod] = useState(() => format(new Date(), 'MMMM yyyy', { locale: fr }))
   const [days, setDays] = useState('')
   const [amount, setAmount] = useState('')
-  const [allocation, setAllocation] = useState<'batches' | 'farm'>(employee.batches.length ? 'batches' : 'farm')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const computed = amount ? Number(amount) : daily ? Number(employee.pay_rate) * Number(days || 0) : Number(employee.pay_rate)
   const lots = employee.batch_codes
@@ -112,7 +112,7 @@ export function PayDialog({ open, onOpenChange, employee }: { open: boolean; onO
     onSuccess: () => {
       qc.invalidateQueries()
       toast.success(`Paye enregistrée · ${money(computed, currency)}`, {
-        description: allocation === 'batches' ? `Répartie sur ${lots.join(', ')}` : 'Imputée aux charges de la ferme',
+        description: 'Enregistrée en trésorerie (Finances).',
       })
       onOpenChange(false)
     },
@@ -134,7 +134,7 @@ export function PayDialog({ open, onOpenChange, employee }: { open: boolean; onO
           <Button
             loading={pay.isPending}
             disabled={computed <= 0}
-            onClick={() => pay.mutate({ date: day, period, days: days || null, amount: amount || null, allocation })}
+            onClick={() => pay.mutate({ date: day, period, days: days || null, amount: amount || null })}
           >
             Enregistrer {money(computed, currency)}
           </Button>
@@ -154,22 +154,11 @@ export function PayDialog({ open, onOpenChange, employee }: { open: boolean; onO
         <Field label={`Montant (${currencySymbol(currency)})`} hint="Laisser vide pour le montant prévu (prime, avance : saisir le total)" error={errors.amount}>
           <Input type="number" min={0} step="0.01" placeholder={String(daily ? '' : employee.pay_rate)} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <div className="space-y-2 sm:col-span-2">
-          <p className="text-[13px] font-medium">Imputation du coût</p>
-          <Segmented
-            value={allocation}
-            onChange={setAllocation}
-            options={[{ value: 'batches', label: 'Répartir sur ses lots' }, { value: 'farm', label: 'Charges de la ferme' }]}
-          />
-          <p className="text-xs text-muted">
-            {allocation === 'batches'
-              ? lots.length
-                ? `${money(computed / lots.length, currency)} imputés à chacun des lots : ${lots.join(', ')}.`
-                : 'Ce salarié ne suit aucun lot : rattachez-lui des lots dans sa fiche.'
-              : 'Le coût compte dans le résultat de la ferme, sans être imputé à un lot.'}
-          </p>
-          {errors.allocation && <p className="text-xs font-medium text-danger">{errors.allocation}</p>}
-        </div>
+        <p className="rounded-xl bg-info-soft px-3.5 py-2.5 text-[13px] text-info sm:col-span-2">
+          Ce paiement est enregistré en <strong>trésorerie</strong>. Le coût de {employee.first_name} est déjà imputé
+          automatiquement {lots.length ? `aux lots ${lots.join(', ')}` : 'aux charges de la ferme (aucun lot suivi)'}, jour par jour : il
+          n’est pas compté deux fois.
+        </p>
         {daily && Number(days) > 0 && !amount && (
           <p className="text-xs text-subtle sm:col-span-2">{num(days)} j × {money(employee.pay_rate, currency)} = {money(computed, currency)}</p>
         )}

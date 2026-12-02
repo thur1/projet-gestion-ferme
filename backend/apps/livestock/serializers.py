@@ -39,8 +39,14 @@ class BatchSerializer(serializers.ModelSerializer):
     last_log_date = serializers.DateField(read_only=True)
     purchase_cost = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=0, required=False, allow_null=True, write_only=True,
-        help_text="Coût total d'achat des animaux : enregistré comme dépense du lot.",
+        help_text="Coût total d'achat (converti en prix par tête). Préférer purchase_unit_cost.",
     )
+    purchase_total = serializers.SerializerMethodField()
+
+    def get_purchase_total(self, obj):
+        if obj.purchase_unit_cost is None:
+            return None
+        return float(obj.purchase_unit_cost * obj.initial_count)
 
     class Meta:
         model = Batch
@@ -48,7 +54,7 @@ class BatchSerializer(serializers.ModelSerializer):
                   "species_production", "code", "name", "breed", "start_date", "initial_count",
                   "initial_age_days", "initial_avg_weight_kg", "target_end_date", "status", "status_label",
                   "end_date", "closing_reason", "notes", "current_count", "losses", "sold", "age_days",
-                  "last_log_date", "purchase_cost", "created_at"]
+                  "last_log_date", "purchase_cost", "purchase_unit_cost", "purchase_total", "created_at"]
         read_only_fields = ["status", "end_date", "closing_reason"]
 
     def get_age_days(self, obj):
@@ -66,6 +72,10 @@ class BatchSerializer(serializers.ModelSerializer):
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError({"code": "Ce code de lot est déjà utilisé dans la ferme."})
+        total = attrs.pop("purchase_cost", None)
+        if total is not None and not attrs.get("purchase_unit_cost"):
+            count = attrs.get("initial_count") or getattr(self.instance, "initial_count", 0)
+            attrs["purchase_unit_cost"] = (total / count).quantize(Decimal("0.01")) if count else None
         if self.instance and "farm" in attrs and attrs["farm"] != self.instance.farm:
             raise serializers.ValidationError({"farm": "Un lot ne peut pas changer de ferme."})
         return attrs
@@ -146,6 +156,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
 
 
 class HealthEventSerializer(serializers.ModelSerializer):
+    cost = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True)
     kind_label = serializers.CharField(source="get_kind_display", read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     batch_code = serializers.CharField(source="batch.code", default=None, read_only=True)
@@ -157,7 +168,7 @@ class HealthEventSerializer(serializers.ModelSerializer):
         model = HealthEvent
         fields = ["id", "farm", "batch", "batch_code", "date", "kind", "kind_label", "status", "status_label",
                   "title", "product", "dose", "animals_count", "veterinarian", "withdrawal_days",
-                  "withdrawal_end", "next_due_date", "stock_item", "stock_item_name", "stock_quantity", "notes",
+                  "withdrawal_end", "next_due_date", "stock_item", "stock_item_name", "stock_quantity", "cost", "notes",
                   "recorded_by", "created_at"]
 
     def validate(self, attrs):

@@ -1,5 +1,5 @@
 import { Egg, HeartCrack, Milk, Scale, Wheat } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useSave, useStockItems } from '@/hooks/api'
 import { cn } from '@/lib/cn'
 import { SPECIES_META } from '@/lib/labels'
+import { logProfile } from '@/lib/log-profile'
 import { date as formatDate, isoToday, num } from '@/lib/format'
 import type { Batch, DailyLog } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -38,6 +39,33 @@ function fromLog(log: DailyLog): Values {
     water_l: log.water_l ?? '', eggs: log.eggs, milk_l: log.milk_l === '0.00' ? '' : log.milk_l,
     avg_weight_kg: log.avg_weight_kg ?? '', temperature_c: log.temperature_c ?? '', notes: log.notes,
   }
+}
+
+/** Calcule le poids moyen à partir d'une pesée groupée (nombre d'animaux + poids total). */
+function WeighingHelper({ hint, onResult }: { hint: string; onResult: (kg: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [count, setCount] = useState('')
+  const [total, setTotal] = useState('')
+  const avg = Number(total) > 0 && Number(count) > 0 ? Number(total) / Number(count) : null
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-xs font-semibold text-primary hover:underline">
+        Calculer à partir d’une pesée
+      </button>
+    )
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-xl bg-surface p-2.5 ring-1 ring-border">
+      <p className="text-[11.5px] leading-snug text-muted">{hint}</p>
+      <div className="grid gap-2">
+        <Input type="number" min={1} inputMode="numeric" placeholder="Nombre pesés" value={count} onChange={(e) => setCount(e.target.value)} className="h-9" />
+        <Input type="number" min={0} step="0.01" inputMode="decimal" placeholder="Poids total" value={total} onChange={(e) => setTotal(e.target.value)} suffix="kg" className="h-9" />
+      </div>
+      <Button size="sm" variant="secondary" className="w-full" disabled={avg === null} onClick={() => { onResult(avg!); setOpen(false) }}>
+        {avg !== null ? `Utiliser ${num(avg, 3)} kg` : 'Saisissez la pesée'}
+      </Button>
+    </div>
+  )
 }
 
 function BigField({ icon: Icon, label, children, error, hint }: { icon: typeof Wheat; label: string; children: React.ReactNode; error?: string; hint?: string }) {
@@ -94,7 +122,7 @@ export function DailyLogFields({
     success: log ? 'Saisie modifiée' : `Saisie enregistrée · ${batch.code}`,
     offline: { label: (b) => `Saisie ${batch.code} du ${formatDate(String(b.date), 'd MMM')}`, ref: () => batch.id },
   })
-  const { register, handleSubmit, reset, setError, watch, formState: { errors, isSubmitting } } = useForm<Values>({
+  const { register, handleSubmit, reset, setError, watch, setValue, formState: { errors, isSubmitting } } = useForm<Values>({
     defaultValues: log ? fromLog(log) : empty(date ?? isoToday(), defaultFeedItem),
   })
 
@@ -103,6 +131,10 @@ export function DailyLogFields({
   }, [batch.id, log, date, defaultFeedItem, previous?.feed_item, reset])
 
   const production = batch.species_production
+  const profile = logProfile(batch.species_category, production)
+  // Champs avant « Observations » sur une grille de 3 colonnes : aliment, [eau], température, [poids]
+  const fieldsBefore = 2 + (profile.water ? 1 : 0) + (production === 'eggs' || production === 'milk' ? 1 : 0)
+  const obsSpan = (fieldsBefore % 3 === 0 ? 3 : 3 - (fieldsBefore % 3)) as 1 | 2 | 3
   const feedKg = Number(watch('feed_kg') || 0)
   const feedItem = watch('feed_item')
   const big = 'h-12 text-lg font-semibold'
@@ -141,10 +173,10 @@ export function DailyLogFields({
         <BigField icon={HeartCrack} label="Mortalité" error={errors.mortality?.message} hint={previous ? `Veille : ${previous.mortality}` : undefined}>
           <Input type="number" min={0} inputMode="numeric" className={big} {...register('mortality', { valueAsNumber: true, min: 0 })} />
         </BigField>
-        <BigField icon={HeartCrack} label="Réformes / sorties" error={errors.culls?.message}>
+        <BigField icon={HeartCrack} label={profile.cullsLabel} error={errors.culls?.message} hint={profile.cullsHint}>
           <Input type="number" min={0} inputMode="numeric" className={big} {...register('culls', { valueAsNumber: true, min: 0 })} />
         </BigField>
-        <BigField icon={Wheat} label="Aliment (kg)" error={errors.feed_kg?.message} hint={previous ? `Veille : ${num(previous.feed_kg, 1)} kg` : undefined}>
+        <BigField icon={Wheat} label="Aliment distribué (kg)" error={errors.feed_kg?.message} hint={previous ? `Veille : ${num(previous.feed_kg, 1)} kg` : profile.feedHint}>
           <Input type="number" min={0} step="0.1" inputMode="decimal" className={big} {...register('feed_kg')} />
         </BigField>
         {production === 'eggs' ? (
@@ -156,8 +188,9 @@ export function DailyLogFields({
             <Input type="number" min={0} step="0.1" inputMode="decimal" className={big} {...register('milk_l')} />
           </BigField>
         ) : (
-          <BigField icon={Scale} label="Poids moyen (kg)" error={errors.avg_weight_kg?.message} hint="Si pesée réalisée">
-            <Input type="number" min={0} step="0.001" inputMode="decimal" className={big} {...register('avg_weight_kg')} />
+          <BigField icon={Scale} label={profile.weightLabel} error={errors.avg_weight_kg?.message} hint={profile.weightHint}>
+            <Input type="number" min={0} step="0.001" inputMode="decimal" className={big} placeholder="Facultatif" {...register('avg_weight_kg')} />
+            <WeighingHelper hint={profile.sampleHint} onResult={(kg) => setValue('avg_weight_kg', kg.toFixed(3))} />
           </BigField>
         )}
       </div>
@@ -190,18 +223,20 @@ export function DailyLogFields({
             </p>
           )}
         </Field>
-        <Field label="Eau consommée" error={errors.water_l?.message}>
-          <Input type="number" min={0} step="0.1" inputMode="decimal" {...register('water_l')} suffix="L" />
-        </Field>
-        <Field label="Température" error={errors.temperature_c?.message}>
+        {profile.water && (
+          <Field label="Eau bue" hint="Lecture du compteur d’eau (facultatif) : une baisse brutale signale souvent un problème sanitaire" error={errors.water_l?.message}>
+            <Input type="number" min={0} step="0.1" inputMode="decimal" {...register('water_l')} suffix="L" />
+          </Field>
+        )}
+        <Field label={profile.tempLabel} error={errors.temperature_c?.message}>
           <Input type="number" step="0.1" inputMode="decimal" {...register('temperature_c')} suffix="°C" />
         </Field>
         {(production === 'eggs' || production === 'milk') && (
-          <Field label="Poids moyen (pesée)" error={errors.avg_weight_kg?.message}>
+          <Field label={profile.weightLabel} hint={profile.weightHint} error={errors.avg_weight_kg?.message}>
             <Input type="number" min={0} step="0.001" inputMode="decimal" {...register('avg_weight_kg')} suffix="kg" />
           </Field>
         )}
-        <Field label="Observations" className={production === 'eggs' || production === 'milk' ? 'sm:col-span-2' : 'sm:col-span-3'}>
+        <Field label="Observations" className={{ 1: 'sm:col-span-1', 2: 'sm:col-span-2', 3: 'sm:col-span-3' }[obsSpan]}>
           <Textarea rows={2} placeholder="Comportement, incident, intervention…" {...register('notes')} />
         </Field>
       </div>

@@ -36,4 +36,4 @@ class PaySerializer(serializers.Serializer):
     days = serializers.DecimalField(max_digits=6, decimal_places=2, required=False, allow_null=True, min_value=0)
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True,
                                       min_value=0)
-    allocation = serializers.ChoiceField(choices=[("batches", "Ses lots"), ("farm", "Charges de la ferme")])
+    allocation = serializers.CharField(required=False, help_text="Obsolète : la paye est une opération de trésorerie.")

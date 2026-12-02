@@ -5,7 +5,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
 import { useBatches, useSave, useStockItems } from '@/hooks/api'
-import { isoToday, num } from '@/lib/format'
+import { currencySymbol, isoToday, num } from '@/lib/format'
 import { HEALTH_KINDS } from '@/lib/labels'
 import type { HealthEvent } from '@/lib/types'
 import { clean, handleApiError } from './util'
@@ -24,16 +24,17 @@ interface Values {
   next_due_date: string
   stock_item: string
   stock_quantity: string
+  cost: string
   notes: string
 }
-const FIELDS = ['status', 'kind', 'date', 'batch', 'title', 'product', 'dose', 'animals_count', 'veterinarian', 'withdrawal_days', 'next_due_date', 'stock_item', 'stock_quantity', 'notes']
+const FIELDS = ['status', 'kind', 'date', 'batch', 'title', 'product', 'dose', 'animals_count', 'veterinarian', 'withdrawal_days', 'next_due_date', 'stock_item', 'stock_quantity', 'cost', 'notes']
 
 export function HealthForm({ open, onOpenChange, event, batchId }: { open: boolean; onOpenChange: (o: boolean) => void; event?: HealthEvent; batchId?: string }) {
-  const { farmId, full } = useFarm()
+  const { farmId, full, currency } = useFarm()
   const { data: batches = [] } = useBatches({ status: 'active' })
   const { data: items = [] } = useStockItems({ is_active: true })
   const products = items.filter((i) => ['medicine', 'vaccine', 'supplement', 'hygiene'].includes(i.category))
-  const save = useSave<Record<string, unknown>>('health-events', { id: event?.id, invalidate: ['stock-items', 'stock-movements'], success: event ? 'Événement mis à jour' : 'Événement enregistré' })
+  const save = useSave<Record<string, unknown>>('health-events', { id: event?.id, invalidate: ['stock-items', 'stock-movements', 'transactions'], success: event ? 'Événement mis à jour' : 'Événement enregistré' })
 
   const { register, handleSubmit, watch, setValue, setError, formState: { errors, isSubmitting } } = useForm<Values>({
     values: event
@@ -41,11 +42,11 @@ export function HealthForm({ open, onOpenChange, event, batchId }: { open: boole
           status: event.status, kind: event.kind, date: event.date, batch: event.batch ?? '', title: event.title, product: event.product,
           dose: event.dose, animals_count: event.animals_count?.toString() ?? '', veterinarian: event.veterinarian,
           withdrawal_days: event.withdrawal_days, next_due_date: event.next_due_date ?? '', stock_item: event.stock_item ?? '',
-          stock_quantity: event.stock_quantity ?? '', notes: event.notes,
+          stock_quantity: event.stock_quantity ?? '', cost: event.cost ?? '', notes: event.notes,
         }
       : {
           status: 'done', kind: 'vaccination', date: isoToday(), batch: batchId ?? '', title: '', product: '', dose: '', animals_count: '',
-          veterinarian: '', withdrawal_days: 0, next_due_date: '', stock_item: '', stock_quantity: '', notes: '',
+          veterinarian: '', withdrawal_days: 0, next_due_date: '', stock_item: '', stock_quantity: '', cost: '', notes: '',
         },
   })
   const status = watch('status')
@@ -54,7 +55,7 @@ export function HealthForm({ open, onOpenChange, event, batchId }: { open: boole
 
   const submit = handleSubmit(async (v) => {
     try {
-      await save.mutateAsync(clean({ ...v, farm: farmId }, ['batch', 'animals_count', 'next_due_date', 'stock_item', 'stock_quantity']))
+      await save.mutateAsync(clean({ ...v, farm: farmId }, ['batch', 'animals_count', 'next_due_date', 'stock_item', 'stock_quantity', 'cost']))
       onOpenChange(false)
     } catch (e) {
       handleApiError(e, setError, FIELDS)
@@ -121,6 +122,14 @@ export function HealthForm({ open, onOpenChange, event, batchId }: { open: boole
         </Field>
         <Field label="Quantité prélevée" error={errors.stock_quantity?.message}>
           <Input type="number" min={0} step="0.001" inputMode="decimal" disabled={!stockItem} {...register('stock_quantity')} suffix={selected?.unit} />
+        </Field>
+        <Field
+          label={`Coût hors stock (${currencySymbol(currency)})`}
+          error={errors.cost?.message}
+          hint="Honoraires, produit acheté pour l’occasion… Enregistré automatiquement comme dépense santé du lot une fois le soin réalisé. Les produits prélevés du stock sont déjà comptés."
+          className="sm:col-span-2"
+        >
+          <Input type="number" min={0} step="0.01" inputMode="decimal" placeholder="Optionnel" {...register('cost')} />
         </Field>
         <Field label="Vétérinaire">
           <Input {...register('veterinarian')} />

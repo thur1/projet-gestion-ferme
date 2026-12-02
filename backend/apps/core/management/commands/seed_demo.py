@@ -16,6 +16,7 @@ from apps.finance.models import Transaction
 from apps.inventory import services as stock
 from apps.inventory.models import StockItem, StockMovement
 from apps.livestock.models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
+from apps.livestock.services import sync_batch_purchase, sync_health_cost
 from apps.staff.models import Employee
 
 User = get_user_model()
@@ -107,14 +108,21 @@ class Command(BaseCommand):
             category=Transaction.Category.HEALTH if item.category in ("medicine", "vaccine")
             else Transaction.Category.FEED,
             label=f"Achat {item.name}", amount=q(D(qty) * cost), quantity=qty, reference=ref,
-            counterparty=item.supplier, stock_movement=mv, created_by=self.user,
+            counterparty=item.supplier, stock_movement=mv, created_by=self.user, origin="stock_purchase",
         )
+
+    def purchase(self, batch, unit_price):
+        """Prix d'achat par tête : génère la dépense « achat des animaux » du lot."""
+        batch.purchase_unit_cost = self.money(unit_price)
+        batch.save(update_fields=["purchase_unit_cost"])
+        sync_batch_purchase(batch, self.user)
 
     def tx(self, farm, offset, kind, category, label, amount, batch=None, counterparty="", quantity=None,
            animals_out=None):
+        origin = "sale" if kind == "income" and batch is not None else "manual"
         Transaction.objects.create(farm=farm, batch=batch, date=self.day(offset), kind=kind, category=category,
                                    label=label, amount=self.money(amount), counterparty=counterparty, quantity=quantity,
-                                   animals_out=animals_out, created_by=self.user)
+                                   animals_out=animals_out, created_by=self.user, origin=origin)
 
     def log(self, batch, offset, feed_item=None, **values):
         entry = DailyLog.objects.create(batch=batch, date=self.day(offset), feed_item=feed_item,
@@ -132,6 +140,7 @@ class Command(BaseCommand):
             stock.sync_consumption(source=ev, field="health_event", item=ev.stock_item,
                                    quantity=ev.stock_quantity, date=ev.date, batch=batch, reason=title,
                                    user=self.user)
+        sync_health_cost(ev, self.user)
         return ev
 
     # ------------------------------------------------------------- ferme principale
@@ -189,8 +198,7 @@ class Command(BaseCommand):
                                        name="Bande novembre", breed="Ross 308", start_date=self.day(age),
                                        initial_count=4800, initial_avg_weight_kg=D("0.042"),
                                        target_end_date=self.day(age - 42), created_by=self.user)
-        self.tx(farm, age, "expense", "animals", "Poussins d'un jour Ross 308", 4800 * 0.38, broiler,
-                "Couvoir de l'Ouest", 4800)
+        self.purchase(broiler, "0.38")
         present = 4800
         for d in range(age, -1, -1):
             j = age - d
@@ -225,8 +233,7 @@ class Command(BaseCommand):
         ])
         closed.status, closed.end_date, closed.closing_reason = "closed", self.day(44), "slaughtered"
         closed.save()
-        self.tx(farm, 86, "expense", "animals", "Poussins d'un jour Ross 308", 4600 * 0.37, closed,
-                "Couvoir de l'Ouest", 4600)
+        self.purchase(closed, "0.37")
         self.tx(farm, 70, "expense", "feed", "Aliment (lot PC-2609)", 9850, closed, "Coop Breizh Aliments")
         sold = closed.initial_count - sum(closed.logs.values_list("mortality", flat=True))
         self.tx(farm, 44, "income", "sale_animals", "Vente poulets à l'abattoir", sold * 2.45 * 1.45, closed,
@@ -237,6 +244,7 @@ class Command(BaseCommand):
                                       name="Lohmann mars", breed="Lohmann Brown", start_date=self.day(250),
                                       initial_count=3000, initial_age_days=119,
                                       initial_avg_weight_kg=D("1.45"), created_by=self.user)
+        self.purchase(layers, "4.2")  # poulettes prêtes à pondre
         present = 3000
         for d in range(250, 90, -1):
             m = self.rng.choice([0, 0, 0, 1])
@@ -263,7 +271,7 @@ class Command(BaseCommand):
                                     start_date=self.day(48), initial_count=200, initial_age_days=70,
                                     initial_avg_weight_kg=D("28.0"), target_end_date=self.day(-62),
                                     created_by=self.user)
-        self.tx(farm, 48, "expense", "animals", "Achat porcelets 28 kg", 200 * 62, pigs, "Naisseur Le Bihan", 200)
+        self.purchase(pigs, "62")
         present = 200
         for d in range(48, -1, -1):
             j = 48 - d
@@ -273,6 +281,7 @@ class Command(BaseCommand):
                      water_l=q(present * 6), avg_weight_kg=q(weight, "0.001") if j % 14 == 0 and j else None)
             present -= m
         self.health(farm, 10, "treatment", "Toux — traitement respiratoire", pigs, product="Amoxicilline 50%",
+                    cost=self.money(65),
                     dose="20 mg/kg/j pendant 5 j", animals_count=40, veterinarian="Dr Le Goff",
                     withdrawal_days=28, stock_item=amox, stock_quantity=D("0.8"),
                     notes="Case 3 et 4 isolées 48 h.")
@@ -329,16 +338,14 @@ class Command(BaseCommand):
         months = ["septembre", "octobre", "novembre"]
         for first, last, position, rate, lots in staff:
             emp = Employee.objects.create(farm=farm, first_name=first, last_name=last, position=position,
-                                          pay_rate=self.money(rate), start_date=self.day(400))
-            emp.batches.set(lots)
+                                          pay_rate=self.money(rate), start_date=self.day(95))
+            emp.batches.set(lots)  # coût imputé automatiquement aux lots, jour par jour
             for m, month in enumerate(months):
-                targets = lots or [None]
-                for lot in targets:
-                    Transaction.objects.create(
-                        farm=farm, batch=lot, date=self.day(62 - m * 30), kind="expense", category="labor",
-                        amount=self.money(rate / len(targets)), employee=emp, counterparty=str(emp),
-                        label=f"Salaire {emp} — {month} 2026", created_by=self.user,
-                    )
+                Transaction.objects.create(  # paye versée : trésorerie de la ferme
+                    farm=farm, date=self.day(62 - m * 30), kind="expense", category="labor", origin="payroll",
+                    amount=self.money(rate), employee=emp, counterparty=str(emp),
+                    label=f"Salaire {emp} — {month} 2026", created_by=self.user,
+                )
 
         # Charges de structure
         for m in range(0, 3):
@@ -357,12 +364,14 @@ class Command(BaseCommand):
         fish = Batch.objects.create(farm=farm, building=pond, species=self.sp("tilapia"), code="TI-01",
                                     start_date=self.day(60), initial_count=3500, initial_avg_weight_kg=D("0.010"),
                                     created_by=self.user)
+        self.purchase(fish, "0.12")  # alevins
         for w in range(8, 0, -1):
             self.log(fish, w * 7, feed_item=feed, mortality=self.rng.randint(5, 20), feed_kg=q(20 + (8 - w) * 18),
                      avg_weight_kg=q(0.010 + (60 - w * 7) * 0.0045, "0.001"))
         rabbits = Batch.objects.create(farm=farm, building=hutch, species=self.sp("lapin"), code="LA-12",
                                        start_date=self.day(35), initial_count=320, initial_age_days=35,
                                        initial_avg_weight_kg=D("0.9"), created_by=self.user)
+        self.purchase(rabbits, "4.5")
         for d in range(35, -1, -1):
             DailyLog.objects.create(batch=rabbits, date=self.day(d), mortality=self.rng.choice([0, 0, 0, 1]),
                                     feed_kg=q(320 * 0.13), created_by=self.user,

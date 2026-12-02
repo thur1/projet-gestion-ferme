@@ -73,6 +73,17 @@ class BatchPerformanceView(APIView):
         return Response(perf if scope.can_finance(batch.farm.organization_id) else services.strip_money(perf))
 
 
+class BatchLedgerView(APIView):
+    """Journal des recettes et coûts d'un lot (montants : accès aux finances requis)."""
+
+    def get(self, request, pk):
+        scope = get_scope(request)
+        batch = get_object_or_404(Batch.objects.filter(scope.batches_q()).select_related("farm"), pk=pk)
+        if not scope.can_finance(batch.farm.organization_id):
+            raise PermissionDenied("Votre accès ne comprend pas les finances.")
+        return Response(services.batch_ledger(batch))
+
+
 class ExportView(APIView):
     """Exports CSV réglementaires et comptables (séparateur « ; », compatible Excel FR)."""
 

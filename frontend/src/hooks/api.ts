@@ -12,6 +12,7 @@ import type {
   DailyLog,
   Dashboard,
   Employee,
+  LedgerLine,
   FinanceSummary,
   HealthEvent,
   Member,
@@ -67,6 +68,14 @@ export function useSpecies() {
 
 export function useBatch(id?: string) {
   return useQuery({ queryKey: ['batches', 'detail', id], queryFn: () => api.get<Batch>(`batches/${id}/`), enabled: !!id })
+}
+
+export function useBatchLedger(id?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['performance', 'ledger', id],
+    queryFn: () => api.get<LedgerLine[]>(`analytics/batches/${id}/ledger/`),
+    enabled: !!id && enabled,
+  })
 }
 
 export function useBatchPerformance(id?: string) {
@@ -165,7 +174,7 @@ export function useSave<TBody, TResult = unknown>(
     },
     onSuccess: (result) => {
       if ((result as { offline?: boolean })?.offline) return
-      for (const key of [resource, ...(opts.invalidate ?? [])]) qc.invalidateQueries({ queryKey: [key] })
+      for (const key of [resource, 'transactions', ...(opts.invalidate ?? [])]) qc.invalidateQueries({ queryKey: [key] })
       for (const key of DEPENDENT) qc.invalidateQueries({ queryKey: key })
       if (opts.success) toast.success(opts.success)
     },

@@ -16,15 +16,16 @@ class TransactionSerializer(serializers.ModelSerializer):
     batch_code = serializers.CharField(source="batch.code", default=None, read_only=True)
     is_automatic = serializers.SerializerMethodField()
     employee_name = serializers.CharField(source="employee.__str__", default=None, read_only=True)
+    origin_label = serializers.CharField(source="get_origin_display", read_only=True)
 
     class Meta:
         model = Transaction
         fields = ["id", "farm", "batch", "batch_code", "date", "kind", "kind_label", "category",
                   "category_label", "label", "amount", "quantity", "animals_out", "employee", "employee_name",
-                  "counterparty", "reference", "notes", "is_automatic", "created_at"]
+                  "counterparty", "reference", "notes", "origin", "origin_label", "is_automatic", "created_at"]
 
-    def get_is_automatic(self, obj):
-        return obj.stock_movement_id is not None
+    def get_is_automatic(self, obj) -> bool:
+        return obj.is_automatic
 
     def validate(self, attrs):
         farm = attrs.get("farm") or getattr(self.instance, "farm", None)

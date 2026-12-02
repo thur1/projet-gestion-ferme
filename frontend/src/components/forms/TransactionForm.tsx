@@ -20,6 +20,18 @@ export function TransactionForm({ open, onOpenChange, tx, batchId }: { open: boo
       : { kind: 'expense' as 'expense' | 'income', category: 'feed', date: isoToday(), label: '', amount: '', quantity: '', batch: batchId ?? '', counterparty: '', reference: '', notes: '' },
   })
   const kind = watch('kind')
+  const category = watch('category')
+  const linkedBatch = watch('batch')
+  const autoWarning =
+    kind === 'expense' && linkedBatch
+      ? category === 'feed' || category === 'health'
+        ? 'Les aliments et produits prélevés du stock (saisies, soins) et les soins avec un coût sont déjà comptés automatiquement dans ce lot. N’enregistrez ici qu’un achat non suivi en stock, sinon il sera compté deux fois.'
+        : category === 'labor'
+          ? 'Le salaire des employés affectés à ce lot est déjà imputé automatiquement (Personnel). N’ajoutez ici qu’un coût de main-d’œuvre ponctuel (tâcheron, prestataire).'
+          : category === 'animals'
+            ? 'L’achat des animaux est géré par le « prix d’achat par tête » du lot (Modifier le lot).'
+            : null
+      : null
   const categories = kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
 
   const submit = handleSubmit(async (v) => {
@@ -86,6 +98,9 @@ export function TransactionForm({ open, onOpenChange, tx, batchId }: { open: boo
         <Field label="Quantité" hint="Têtes, œufs, litres…">
           <Input type="number" min={0} step="0.001" {...register('quantity')} />
         </Field>
+        {autoWarning && (
+          <p className="rounded-xl bg-warning-soft px-3.5 py-2.5 text-[13px] text-warning sm:col-span-2">{autoWarning}</p>
+        )}
         <Field label="Notes" className="sm:col-span-2">
           <Textarea rows={2} {...register('notes')} />
         </Field>

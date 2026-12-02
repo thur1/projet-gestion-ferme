@@ -62,5 +62,5 @@ def test_dashboard_query_count_is_bounded(django_assert_max_num_queries):
     from apps.analytics.services import farm_dashboard
 
     farm = Farm.objects.get(code="FDV")
-    with django_assert_max_num_queries(22):
+    with django_assert_max_num_queries(24):  # + salariés et leurs lots (main-d’œuvre)
         farm_dashboard(farm, 30)
