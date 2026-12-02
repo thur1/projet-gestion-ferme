@@ -38,7 +38,13 @@ def batch_finance(batches) -> dict:
         .annotate(income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
                   expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)))
     )
-    return {row["batch"]: row for row in rows}
+    result = {row["batch"]: {**row, "sales": []} for row in rows}
+    # Ventes d'animaux (date, têtes) : elles réduisent l'effectif présent à partir de leur date.
+    for batch_id, day, heads in Transaction.objects.filter(
+        batch__in=batches, animals_out__isnull=False
+    ).values_list("batch", "date", "animals_out"):
+        result.setdefault(batch_id, {"income": None, "expense": None, "sales": []})["sales"].append((day, heads))
+    return result
 
 
 def batch_consumption(batches) -> dict:
@@ -59,18 +65,31 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
     duration = max((end - batch.start_date).days, 0)
     production = batch.species.production
 
+    if tx is None:
+        tx = batch_finance([batch]).get(batch.pk, {})
+    sales = sorted(tx.get("sales", []))
+    total_sold = sum(heads for _, heads in sales)
+
+    def sold_before(day) -> int:
+        return sum(heads for sale_day, heads in sales if sale_day < day)
+
+    def sold_until(day) -> int:
+        return sum(heads for sale_day, heads in sales if sale_day <= day)
+
     total_mortality = sum(log.mortality for log in logs)
     total_culls = sum(log.culls for log in logs)
-    current = batch.initial_count - total_mortality - total_culls
+    current = batch.initial_count - total_mortality - total_culls - total_sold
     feed_total = sum((log.feed_kg for log in logs), Decimal(0))
     eggs_total = sum(log.eggs for log in logs)
     milk_total = sum((log.milk_l for log in logs), Decimal(0))
 
     # Animal-jours (effectif présent chaque jour de saisie)
-    present = batch.initial_count
     animal_days = 0
+    lost_before = 0
     series = []
     for log in logs:
+        present = batch.initial_count - lost_before - sold_before(log.date)
+        lost_before += log.mortality + log.culls
         animal_days += present
         series.append({
             "date": log.date.isoformat(),
@@ -82,7 +101,6 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
             "avg_weight_kg": _f(log.avg_weight_kg, 3),
             "laying_rate": _pct(log.eggs, present) if production == Species.Production.EGGS else None,
         })
-        present -= log.mortality + log.culls
 
     # Croissance
     weighings = [(log.date, log.avg_weight_kg) for log in logs if log.avg_weight_kg]
@@ -95,7 +113,11 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
     if first_point and last_point and last_point[0] > first_point[0]:
         days = (last_point[0] - first_point[0]).days
         adg_g = round(float(last_point[1] - first_point[1]) / days * 1000, 1)
-        biomass_gain = float(last_point[1]) * current - float(first_point[1]) * batch.initial_count
+        # Biomasse au jour de la dernière pesée : effectif alors présent (ventes ultérieures exclues)
+        heads_then = batch.initial_count - sum(
+            log.mortality + log.culls for log in logs if log.date <= last_point[0]
+        ) - sold_until(last_point[0])
+        biomass_gain = float(last_point[1]) * heads_then - float(first_point[1]) * batch.initial_count
         weight_gain_kg = round(biomass_gain, 1)
         feed_until = sum(
             (log.feed_kg for log in logs if first_point[0] <= log.date <= last_point[0]), Decimal(0)
@@ -104,8 +126,6 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
             fcr = round(float(feed_until) / biomass_gain, 2)
 
     # Économie
-    if tx is None:
-        tx = batch_finance([batch]).get(batch.pk, {})
     if consumption is None:
         consumption = batch_consumption([batch]).get(batch.pk, Decimal(0))
     consumption_cost = consumption
@@ -132,6 +152,7 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
         "current_count": current,
         "mortality": total_mortality,
         "culls": total_culls,
+        "sold": total_sold,
         "mortality_rate": _pct(total_mortality, batch.initial_count),
         "survival_rate": _pct(current, batch.initial_count),
         "occupancy_rate": _pct(current, batch.building.capacity) if batch.building_id else None,

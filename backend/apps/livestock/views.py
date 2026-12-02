@@ -12,9 +12,10 @@ from apps.core.viewsets import FarmScopedViewSet
 from apps.finance.models import Transaction
 from apps.inventory.services import sync_consumption
 
-from .models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
+from .models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species, withdrawal_blocking
 from .serializers import (
     BatchCloseSerializer,
+    BatchSaleSerializer,
     BatchSerializer,
     DailyLogSerializer,
     HealthEventSerializer,
@@ -62,6 +63,55 @@ class BatchViewSet(FarmScopedViewSet):
             .select_related("species", "building")
             .annotate(last_log_date=Subquery(last_log))
         )
+
+    @action(detail=True, methods=["post"])
+    def sell(self, request, pk=None):
+        """Vente guidée : recette imputée au lot, sortie des animaux, clôture éventuelle."""
+        batch = self.get_object()
+        self.check_role(batch.farm, Role.MANAGER)
+        serializer = BatchSaleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if batch.status == Batch.Status.CLOSED:
+            raise ValidationError({"detail": "Ce lot est clôturé."})
+        if data["date"] < batch.start_date:
+            raise ValidationError({"date": "Date antérieure à l'entrée du lot."})
+
+        blocking = withdrawal_blocking(batch, data["date"])
+        if blocking:
+            raise ValidationError({"detail": (
+                f"Vente impossible : délai d'attente en cours jusqu'au {blocking.withdrawal_end:%d/%m/%Y} "
+                f"({blocking.product or blocking.title}). Les produits de ce lot ne peuvent pas être commercialisés."
+            )})
+
+        heads = int(data["quantity"]) if data["kind"] == "animals" else None
+        current = Batch.objects.with_headcount().get(pk=batch.pk).current_count
+        if heads is not None and heads > current:
+            raise ValidationError({"quantity": f"Seuls {current} animaux sont présents dans le lot."})
+        if data["close_batch"] and heads != current:
+            raise ValidationError({"close_batch": "Pour clôturer, vendez tous les animaux restants."})
+
+        labels = {"animals": "Vente d'animaux", "eggs": "Vente d'œufs", "milk": "Vente de lait", "other": "Vente"}
+        notes = data["notes"]
+        if data.get("avg_weight_kg"):
+            notes = f"Poids vif moyen : {data['avg_weight_kg']} kg. {notes}".strip()
+        with transaction.atomic():
+            sale = Transaction.objects.create(
+                farm=batch.farm, batch=batch, date=data["date"], kind=Transaction.Kind.INCOME,
+                category=BatchSaleSerializer.KINDS[data["kind"]], label=f"{labels[data['kind']]} — lot {batch.code}",
+                amount=data["amount"], quantity=data["quantity"], animals_out=heads,
+                counterparty=data["counterparty"], reference=data["reference"], notes=notes,
+                created_by=request.user,
+            )
+            audit.record(user=request.user, action=AuditLog.Action.CREATE, instance=sale, farm=batch.farm,
+                         changes=audit.snapshot(sale))
+            if data["close_batch"]:
+                batch.status, batch.end_date = Batch.Status.CLOSED, data["date"]
+                batch.closing_reason = data["closing_reason"]
+                batch.save()
+                audit.record(user=request.user, action=AuditLog.Action.UPDATE, instance=batch, farm=batch.farm,
+                             changes={"status": {"from": "active", "to": "closed"}})
+        return Response(self.get_serializer(self.get_queryset().get(pk=batch.pk)).data, status=201)
 
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):

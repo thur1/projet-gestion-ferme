@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.inventory.models import StockItem
@@ -32,6 +34,7 @@ class BatchSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     current_count = serializers.IntegerField(read_only=True)
     losses = serializers.IntegerField(read_only=True)
+    sold = serializers.IntegerField(read_only=True)
     age_days = serializers.SerializerMethodField()
     last_log_date = serializers.DateField(read_only=True)
     purchase_cost = serializers.DecimalField(
@@ -44,7 +47,7 @@ class BatchSerializer(serializers.ModelSerializer):
         fields = ["id", "farm", "building", "building_name", "species", "species_name", "species_category",
                   "species_production", "code", "name", "breed", "start_date", "initial_count",
                   "initial_age_days", "initial_avg_weight_kg", "target_end_date", "status", "status_label",
-                  "end_date", "closing_reason", "notes", "current_count", "losses", "age_days",
+                  "end_date", "closing_reason", "notes", "current_count", "losses", "sold", "age_days",
                   "last_log_date", "purchase_cost", "created_at"]
         read_only_fields = ["status", "end_date", "closing_reason"]
 
@@ -65,6 +68,28 @@ class BatchSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"code": "Ce code de lot est déjà utilisé dans la ferme."})
         if self.instance and "farm" in attrs and attrs["farm"] != self.instance.farm:
             raise serializers.ValidationError({"farm": "Un lot ne peut pas changer de ferme."})
+        return attrs
+
+
+class BatchSaleSerializer(serializers.Serializer):
+    KINDS = {"animals": "sale_animals", "eggs": "sale_eggs", "milk": "sale_milk", "other": "sale_other"}
+
+    kind = serializers.ChoiceField(choices=list(KINDS))
+    date = serializers.DateField()
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    counterparty = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    reference = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+    avg_weight_kg = serializers.DecimalField(max_digits=8, decimal_places=3, required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    close_batch = serializers.BooleanField(required=False, default=False)
+    closing_reason = serializers.ChoiceField(choices=Batch.ClosingReason.choices, required=False, default="sold")
+
+    def validate(self, attrs):
+        if attrs["kind"] == "animals" and attrs["quantity"] != int(attrs["quantity"]):
+            raise serializers.ValidationError({"quantity": "Le nombre d'animaux doit être un entier."})
+        if attrs["close_batch"] and attrs["kind"] != "animals":
+            raise serializers.ValidationError({"close_batch": "Seule une vente d'animaux peut clôturer le lot."})
         return attrs
 
 

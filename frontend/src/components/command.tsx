@@ -3,6 +3,7 @@ import {
   Baby,
   Building2,
   ClipboardPen,
+  HandCoins,
   History,
   LayoutDashboard,
   Layers,
@@ -116,6 +117,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
               <Item value="mouvement de stock livraison achat" icon={PackagePlus} onSelect={() => run(() => navigate('/stocks?nouveau=1'))}>Mouvement de stock</Item>
               {can('manager') && <Item value="assistant ia configuration intelligence artificielle" icon={Sparkles} onSelect={() => run(assistant.open)}>Configurer avec l’assistant IA</Item>}
               {can('manager') && <Item value="nouveau lot bande" icon={Plus} onSelect={() => run(() => navigate('/lots?nouveau=1'))}>Créer un lot</Item>}
+              {can('manager') && <Item value="vente vendre animaux oeufs lait recette" icon={HandCoins} onSelect={() => run(() => navigate('/finances?nouveau=vente'))}>Enregistrer une vente</Item>}
               {can('manager') && <Item value="nouvelle opération dépense recette" icon={Wallet} onSelect={() => run(() => navigate('/finances?nouveau=1'))}>Nouvelle opération financière</Item>}
             </Command.Group>
           )}

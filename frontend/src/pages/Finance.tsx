@@ -1,8 +1,9 @@
-import { Download, Package, Pencil, Plus, Receipt, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { Download, HandCoins, Package, Pencil, Plus, Receipt, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useCreateParam } from '@/hooks/theme'
 import { toast } from 'sonner'
 import { Donut, MonthlyBars } from '@/components/charts/charts'
+import { SaleForm } from '@/components/forms/SaleForm'
 import { TransactionForm } from '@/components/forms/TransactionForm'
 import { Kpi } from '@/components/kpi'
 import { PageHeader } from '@/components/page'
@@ -38,7 +39,14 @@ export default function FinancePage() {
   const since = isoToday(-days + 1)
   const { data: summary, isLoading: loadingSummary } = useFinanceSummary({ date__gte: since })
   const { data = [], isLoading } = useTransactions({ date__gte: since })
-  useCreateParam(useCallback(() => { setEdit(undefined); setOpen(true) }, []))
+  const [selling, setSelling] = useState(false)
+  useCreateParam(
+    useCallback((v: string) => {
+      if (v === 'vente') return setSelling(true)
+      setEdit(undefined)
+      setOpen(true)
+    }, []),
+  )
   const remove = useRemove('transactions', { success: 'Opération supprimée' })
 
   const expenses = (summary?.by_category ?? []).filter((c) => c.kind === 'expense')
@@ -56,6 +64,7 @@ export default function FinancePage() {
             <Button variant="secondary" onClick={() => download('exports/operations.csv', { farm: farmId }, `operations-${farm?.code || 'ferme'}.csv`).catch((e) => toast.error(e.message))}>
               <Download /> Export
             </Button>
+            {can('manager') && <Button variant="secondary" onClick={() => setSelling(true)}><HandCoins /> Vente</Button>}
             {can('manager') && <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Opération</Button>}
           </>
         }
@@ -105,7 +114,9 @@ export default function FinancePage() {
                   <Td>{date(t.date)}</Td>
                   <Td>
                     <p className="font-medium">{t.label}</p>
-                    {t.reference && <p className="text-xs text-muted">{t.reference}</p>}
+                    {(t.reference || t.animals_out) && (
+                      <p className="text-xs text-muted">{[t.animals_out && `${num(t.animals_out)} têtes sorties du lot`, t.reference].filter(Boolean).join(' · ')}</p>
+                    )}
                   </Td>
                   <Td><Badge tone={t.kind === 'income' ? 'success' : 'neutral'}>{t.category_label}</Badge></Td>
                   <Td>{t.batch_code ?? '—'}</Td>
@@ -129,6 +140,7 @@ export default function FinancePage() {
         )}
       </Card>
       <TransactionForm open={open} onOpenChange={setOpen} tx={edit} />
+      <SaleForm open={selling} onOpenChange={setSelling} />
     </>
   )
 }

@@ -113,6 +113,7 @@ export interface Batch {
   notes: string
   current_count: number
   losses: number
+  sold: number
   age_days: number
   last_log_date: string | null
 }
@@ -237,6 +238,7 @@ export interface Transaction {
   label: string
   amount: string
   quantity: string | null
+  animals_out: number | null
   counterparty: string
   reference: string
   notes: string
@@ -270,6 +272,7 @@ export interface BatchPerformance {
   current_count: number
   mortality: number
   culls: number
+  sold: number
   mortality_rate: number | null
   survival_rate: number | null
   occupancy_rate: number | null

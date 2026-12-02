@@ -101,10 +101,11 @@ class Command(BaseCommand):
             counterparty=item.supplier, stock_movement=mv, created_by=self.user,
         )
 
-    def tx(self, farm, offset, kind, category, label, amount, batch=None, counterparty="", quantity=None):
+    def tx(self, farm, offset, kind, category, label, amount, batch=None, counterparty="", quantity=None,
+           animals_out=None):
         Transaction.objects.create(farm=farm, batch=batch, date=self.day(offset), kind=kind, category=category,
                                    label=label, amount=self.money(amount), counterparty=counterparty, quantity=quantity,
-                                   created_by=self.user)
+                                   animals_out=animals_out, created_by=self.user)
 
     def log(self, batch, offset, feed_item=None, **values):
         entry = DailyLog.objects.create(batch=batch, date=self.day(offset), feed_item=feed_item,
@@ -218,8 +219,9 @@ class Command(BaseCommand):
         self.tx(farm, 86, "expense", "animals", "Poussins d'un jour Ross 308", 4600 * 0.37, closed,
                 "Couvoir de l'Ouest", 4600)
         self.tx(farm, 70, "expense", "feed", "Aliment (lot PC-2609)", 9850, closed, "Coop Breizh Aliments")
-        self.tx(farm, 44, "income", "sale_animals", "Vente poulets à l'abattoir", 4480 * 2.45 * 1.45, closed,
-                "Abattoir LDC Bretagne", 4480)
+        sold = closed.initial_count - sum(closed.logs.values_list("mortality", flat=True))
+        self.tx(farm, 44, "income", "sale_animals", "Vente poulets à l'abattoir", sold * 2.45 * 1.45, closed,
+                "Abattoir LDC Bretagne", sold, animals_out=sold)
 
         # --- Pondeuses ---
         layers = Batch.objects.create(farm=farm, building=ph_b, species=self.sp("poule-pondeuse"), code="PP-2603",

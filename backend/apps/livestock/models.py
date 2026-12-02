@@ -46,16 +46,24 @@ class Species(BaseModel):
 
 class BatchQuerySet(models.QuerySet):
     def with_headcount(self):
+        from apps.finance.models import Transaction
+
         losses = (
             DailyLog.objects.filter(batch=OuterRef("pk"))
             .values("batch")
             .annotate(total=Sum(F("mortality") + F("culls")))
             .values("total")
         )
+        sold = (
+            Transaction.objects.filter(batch=OuterRef("pk"), animals_out__isnull=False)
+            .values("batch")
+            .annotate(total=Sum("animals_out"))
+            .values("total")
+        )
         return self.annotate(
             losses=Coalesce(Subquery(losses), Value(0)),
-            current_count=F("initial_count") - Coalesce(Subquery(losses), Value(0)),
-        )
+            sold=Coalesce(Subquery(sold), Value(0)),
+        ).annotate(current_count=F("initial_count") - F("losses") - F("sold"))
 
     def active(self):
         return self.filter(status=Batch.Status.ACTIVE)
@@ -230,3 +238,14 @@ class ReproductionEvent(TrackedModel):
         ):
             self.expected_date = self.date + timedelta(days=self.batch.species.gestation_days)
         super().save(*args, **kwargs)
+
+
+def withdrawal_blocking(batch: Batch, day):
+    """Traitement dont le délai d'attente couvre `day` pour ce lot (ou toute la ferme), sinon None."""
+    events = HealthEvent.objects.filter(
+        farm_id=batch.farm_id, status=HealthEvent.Status.DONE, withdrawal_days__gt=0, date__lte=day,
+    ).filter(models.Q(batch=batch) | models.Q(batch__isnull=True)).order_by("-date")
+    for event in events:
+        if event.withdrawal_end and event.withdrawal_end > day:
+            return event
+    return None

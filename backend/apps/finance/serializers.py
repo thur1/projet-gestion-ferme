@@ -19,7 +19,7 @@ class TransactionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Transaction
         fields = ["id", "farm", "batch", "batch_code", "date", "kind", "kind_label", "category",
-                  "category_label", "label", "amount", "quantity", "counterparty", "reference", "notes",
+                  "category_label", "label", "amount", "quantity", "animals_out", "counterparty", "reference", "notes",
                   "is_automatic", "created_at"]
 
     def get_is_automatic(self, obj):

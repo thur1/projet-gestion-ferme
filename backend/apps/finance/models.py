@@ -37,6 +37,10 @@ class Transaction(TrackedModel):
     label = models.CharField("libellé", max_length=160)
     amount = models.DecimalField("montant", max_digits=14, decimal_places=2, validators=[MinValueValidator(0)])
     quantity = models.DecimalField("quantité", max_digits=14, decimal_places=3, null=True, blank=True)
+    animals_out = models.PositiveIntegerField(
+        "animaux sortis du lot", null=True, blank=True, editable=False,
+        help_text="Vente d'animaux : têtes retirées de l'effectif (restituées si l'opération est supprimée).",
+    )
     counterparty = models.CharField("client / fournisseur", max_length=120, blank=True)
     reference = models.CharField("référence", max_length=60, blank=True)
     stock_movement = models.OneToOneField(

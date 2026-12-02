@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ClipboardPen,
   Egg,
+  HandCoins,
   HeartPulse,
   Lock,
   Milk,
@@ -23,6 +24,7 @@ import { BatchForm } from '@/components/forms/BatchForm'
 import { CloseBatchDialog } from '@/components/forms/CloseBatchDialog'
 import { DailyLogDialog } from '@/components/forms/DailyLogForm'
 import { HealthForm } from '@/components/forms/HealthForm'
+import { SaleForm } from '@/components/forms/SaleForm'
 import { ReproForm } from '@/components/forms/ReproForm'
 import { TransactionForm } from '@/components/forms/TransactionForm'
 import { Kpi } from '@/components/kpi'
@@ -307,6 +309,7 @@ export default function BatchDetailPage() {
   const [tab, setTab] = useState<Tab>('performance')
   const [edit, setEdit] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [selling, setSelling] = useState(false)
   const remove = useRemove('batches', { success: 'Lot supprimé' })
   const reopen = useMutation({
     mutationFn: () => api.post(`batches/${id}/reopen/`),
@@ -344,6 +347,9 @@ export default function BatchDetailPage() {
           </div>
         </div>
         <div className="flex gap-2">
+          {batch.status === 'active' && can('manager') && (
+            <Button variant="secondary" onClick={() => setSelling(true)}><HandCoins /> Vendre</Button>
+          )}
           {batch.status === 'active' && can('worker') && (
             <Link to={`/saisie?lot=${batch.id}`}><Button><ClipboardPen /> Saisie</Button></Link>
           )}
@@ -374,7 +380,7 @@ export default function BatchDetailPage() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Kpi label="Effectif présent" icon={HeartPulse} loading={!perf} value={num(perf?.current_count)} unit={`/ ${num(batch.initial_count)}`} hint={perf && `${perf.age_days} jours d’âge · ${perf.duration_days} j en lot`} />
-        <Kpi label="Mortalité cumulée" icon={HeartPulse} loading={!perf} value={pct(perf?.mortality_rate, 2)} hint={perf && `${num(perf.mortality)} pertes · ${num(perf.culls)} sorties`} />
+        <Kpi label="Mortalité cumulée" icon={HeartPulse} loading={!perf} value={pct(perf?.mortality_rate, 2)} hint={perf && `${num(perf.mortality)} pertes · ${num(perf.culls)} réformes · ${num(perf.sold)} vendus`} />
         {prod === 'eggs' ? (
           <Kpi label="Taux de ponte moyen" icon={Egg} loading={!perf} value={pct(perf?.laying_rate)} hint={perf && `${num(perf.eggs_total)} œufs au total`} />
         ) : prod === 'milk' ? (
@@ -423,6 +429,7 @@ export default function BatchDetailPage() {
 
       <BatchForm open={edit} onOpenChange={setEdit} batch={batch} />
       <CloseBatchDialog open={closing} onOpenChange={setClosing} batch={batch} />
+      <SaleForm open={selling} onOpenChange={setSelling} batch={batch} lastWeightKg={perf?.last_weight_kg} />
     </>
   )
 }

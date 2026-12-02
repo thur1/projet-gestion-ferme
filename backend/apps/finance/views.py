@@ -20,8 +20,14 @@ class TransactionViewSet(FarmScopedViewSet):
     ordering_fields = ["date", "amount"]
 
     def perform_update(self, serializer):
-        if serializer.instance.stock_movement_id:
+        tx = serializer.instance
+        if tx.stock_movement_id:
             raise ValidationError({"detail": "Opération générée par un achat de stock : non modifiable."})
+        data = serializer.validated_data
+        if tx.animals_out and (data.get("batch", tx.batch) != tx.batch or data.get("kind", tx.kind) != tx.kind):
+            raise ValidationError({"detail": (
+                "Vente d'animaux : le lot et le sens ne peuvent pas changer. Supprimez la vente pour la refaire."
+            )})
         super().perform_update(serializer)
 
     def perform_destroy(self, instance):
