@@ -15,7 +15,7 @@ import { num, pct } from '@/lib/format'
 import type { Building } from '@/lib/types'
 
 export default function BuildingsPage() {
-  const { can } = useFarm()
+  const { can, full } = useFarm()
   const assistant = useAssistant()
   const { data = [], isLoading } = useBuildings()
   const [edit, setEdit] = useState<Building | undefined>()
@@ -32,7 +32,7 @@ export default function BuildingsPage() {
         title="Bâtiments & unités"
         description={data.length ? `${data.length} unité(s) · ${num(occupancy)} têtes pour ${num(capacity)} places (${pct((occupancy / (capacity || 1)) * 100, 0)})` : 'Poulaillers, porcheries, étables, bassins…'}
         actions={
-          can('manager') && (
+          (can('manager') && full) && (
             <>
               <Button variant="secondary" onClick={assistant.open}><Sparkles /> Assistant IA</Button>
               <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Nouveau bâtiment</Button>
@@ -43,7 +43,7 @@ export default function BuildingsPage() {
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}</div>
       ) : data.length === 0 ? (
-        <Card><EmptyState icon={Building2} title="Aucun bâtiment" description="Déclarez vos unités d’élevage pour suivre leur occupation." action={can('manager') && <Button onClick={() => setOpen(true)}><Plus /> Ajouter</Button>} /></Card>
+        <Card><EmptyState icon={Building2} title="Aucun bâtiment" description="Déclarez vos unités d’élevage pour suivre leur occupation." action={(can('manager') && full) && <Button onClick={() => setOpen(true)}><Plus /> Ajouter</Button>} /></Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {data.map((b) => {
@@ -71,7 +71,7 @@ export default function BuildingsPage() {
                 <Progress className="mt-2.5" value={rate} tone={rate > 100 ? 'danger' : rate > 90 ? 'warning' : 'primary'} />
                 <div className="mt-4 flex items-center justify-between text-xs text-subtle">
                   <span>{b.active_batches} lot(s) en cours{b.area_m2 && ` · ${num(b.area_m2)} m²`}</span>
-                  {can('manager') && (
+                  {(can('manager') && full) && (
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon" className="size-8" aria-label="Modifier" onClick={() => { setEdit(b); setOpen(true) }}><Pencil /></Button>
                       <Confirm

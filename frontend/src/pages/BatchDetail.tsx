@@ -310,7 +310,7 @@ export default function BatchDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { can, currency } = useFarm()
+  const { can, currency, finance } = useFarm()
   const { data: batch, isLoading, error } = useBatch(id)
   const { data: perf } = useBatchPerformance(id)
   const [tab, setTab] = useState<Tab>('performance')
@@ -354,7 +354,7 @@ export default function BatchDetailPage() {
           </div>
         </div>
         <div className="flex gap-2">
-          {batch.status === 'active' && can('manager') && (
+          {batch.status === 'active' && can('manager') && finance && (
             <Button variant="secondary" onClick={() => setSelling(true)}><HandCoins /> Vendre</Button>
           )}
           {batch.status === 'active' && can('worker') && (
@@ -395,7 +395,9 @@ export default function BatchDetailPage() {
         ) : (
           <Kpi label="GMQ · Indice de conso." icon={Scale} loading={!perf} value={perf?.adg_g ? `${num(perf.adg_g)} g` : '—'} unit={perf?.fcr ? `· IC ${num(perf.fcr, 2)}` : undefined} hint={perf?.last_weight_kg ? `Dernier poids ${num(perf.last_weight_kg, 3)} kg` : 'Aucune pesée'} />
         )}
-        {perf && perf.income === 0 && batch.status === 'active' ? (
+        {!finance ? (
+          <Kpi label="Aliment distribué" icon={Wheat} loading={!perf} value={num(perf?.feed_total_kg)} unit="kg" hint={perf?.feed_per_head_day_g ? `${num(perf.feed_per_head_day_g)} g/tête/jour` : undefined} />
+        ) : perf && perf.income === 0 && batch.status === 'active' ? (
           <Kpi
             label="Coûts engagés"
             icon={Wallet}
@@ -422,7 +424,7 @@ export default function BatchDetailPage() {
             { value: 'journal', label: 'Journal', count: perf?.logs_count },
             { value: 'sante', label: 'Santé' },
             ...(showRepro ? [{ value: 'repro' as Tab, label: 'Reproduction' }] : []),
-            { value: 'economie', label: 'Économie' },
+            ...(finance ? [{ value: 'economie' as Tab, label: 'Économie' }] : []),
           ]}
         />
       </div>
@@ -430,7 +432,7 @@ export default function BatchDetailPage() {
       {tab === 'journal' && <Journal batch={batch} />}
       {tab === 'sante' && <HealthTab batch={batch} />}
       {tab === 'repro' && <ReproTab batch={batch} />}
-      {tab === 'economie' && <EconomyTab batch={batch} perf={perf} />}
+      {tab === 'economie' && finance && <EconomyTab batch={batch} perf={perf} />}
 
       <p className="mt-6 flex items-center gap-1.5 text-xs text-subtle"><Wheat className="size-3.5" /> Aliment total : {num(perf?.feed_total_kg)} kg {perf?.feed_per_head_day_g && `· ${num(perf.feed_per_head_day_g)} g/tête/jour`}</p>
 

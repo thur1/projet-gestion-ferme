@@ -221,12 +221,16 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
 
 
 # ------------------------------------------------------------------------ Ferme
-def _period_totals(farm: Farm, start: date, end: date) -> dict:
+def _period_totals(farm: Farm, start: date, end: date, lots=None, finance: bool = True) -> dict:
     logs = DailyLog.objects.filter(batch__farm=farm, date__gte=start, date__lte=end)
+    txs = Transaction.objects.filter(farm=farm, date__gte=start, date__lte=end)
+    if lots is not None:
+        logs = logs.filter(batch_id__in=lots)
+        txs = txs.filter(batch_id__in=lots)
     agg = logs.aggregate(
         mortality=Sum("mortality"), culls=Sum("culls"), feed=Sum("feed_kg"), eggs=Sum("eggs"), milk=Sum("milk_l"),
     )
-    tx = Transaction.objects.filter(farm=farm, date__gte=start, date__lte=end).aggregate(
+    tx = txs.aggregate(
         income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
         expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)),
     )
@@ -238,23 +242,36 @@ def _period_totals(farm: Farm, start: date, end: date) -> dict:
         "feed_kg": _f(agg["feed"] or 0),
         "eggs": agg["eggs"] or 0,
         "milk_l": _f(agg["milk"] or 0),
-        "income": round(income, 2),
-        "expense": round(expense, 2),
-        "margin": round(income - expense, 2),
+        "income": round(income, 2) if finance else None,
+        "expense": round(expense, 2) if finance else None,
+        "margin": round(income - expense, 2) if finance else None,
     }
 
 
-def farm_dashboard(farm: Farm, days: int = 30) -> dict:
+MONEY_FIELDS = ("income", "expense", "consumption_cost", "margin", "margin_per_head", "unit_cost", "costs")
+
+
+def strip_money(perf: dict) -> dict:
+    """Retire les montants pour un membre sans accès aux finances."""
+    for key in MONEY_FIELDS:
+        perf[key] = None if key != "costs" else []
+    return perf
+
+
+def farm_dashboard(farm: Farm, days: int = 30, lots=None, finance: bool = True) -> dict:
+    """Tableau de bord ; `lots` limite aux lots du périmètre (None = toute la ferme)."""
     today = timezone.localdate()
     start = today - timedelta(days=days - 1)
     prev_end = start - timedelta(days=1)
     prev_start = prev_end - timedelta(days=days - 1)
 
+    active_qs = Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE)
+    if lots is not None:
+        active_qs = active_qs.filter(pk__in=lots)
     active = list(
-        Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE).with_headcount()
-        .select_related("species", "building").prefetch_related("logs").order_by("start_date")
+        active_qs.with_headcount().select_related("species", "building").prefetch_related("logs").order_by("start_date")
     )
-    finance = batch_finance(active)
+    finance_by_batch = batch_finance(active)
     consumption = batch_consumption(active)
     headcount = sum(b.current_count for b in active)
 
@@ -267,13 +284,13 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
         cat["headcount"] += b.current_count
         cat["batches"] += 1
 
-    current = _period_totals(farm, start, today)
-    previous = _period_totals(farm, prev_start, prev_end)
+    current = _period_totals(farm, start, today, lots, finance)
+    previous = _period_totals(farm, prev_start, prev_end, lots, finance)
 
     # Séries journalières
     daily = defaultdict(lambda: {"mortality": 0, "feed_kg": 0.0, "eggs": 0, "milk_l": 0.0})
     for row in (
-        DailyLog.objects.filter(batch__farm=farm, date__gte=start).values("date")
+        DailyLog.objects.filter(batch__in=active_qs, date__gte=start).values("date")
         .annotate(m=Sum("mortality"), f=Sum("feed_kg"), e=Sum("eggs"), mk=Sum("milk_l"))
     ):
         daily[row["date"]] = {
@@ -299,15 +316,18 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
 
     batches = []
     for b in active:
-        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance.get(b.pk, {}),
+        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance_by_batch.get(b.pk, {}),
                                  consumption=consumption.get(b.pk) or empty_consumption())
         perf.update({
             "species_name": b.species.name, "species_category": b.species.category,
             "building_name": b.building.name if b.building_id else None,
         })
-        batches.append(perf)
+        batches.append(perf if finance else strip_money(perf))
 
-    capacity = Building.objects.filter(farm=farm, is_active=True).aggregate(t=Sum("capacity"))["t"] or 0
+    buildings = Building.objects.filter(farm=farm, is_active=True)
+    if lots is not None:
+        buildings = buildings.filter(batches__in=active_qs).distinct()
+    capacity = buildings.aggregate(t=Sum("capacity"))["t"] or 0
 
     return {
         "farm": str(farm.pk),
@@ -324,14 +344,17 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
             "laying_rate": laying_rate,
         },
         "previous": previous,
-        "stock_value": round(stock_value, 2),
+        "stock_value": round(stock_value, 2) if finance else None,
         "series": series,
         "batches": batches,
-        "alerts": farm_alerts(farm, active=active),
+        "alerts": farm_alerts(farm, active=active, lots=lots),
+        "scope": {"limited": lots is not None, "finance": finance},
     }
 
 
-def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
+def farm_alerts(farm: Farm, active: list[Batch] | None = None, lots=None) -> list[dict]:
+    """Alertes ; `lots` limite aux lots du périmètre (les événements de toute la ferme restent visibles)."""
+    in_scope = Q() if lots is None else (Q(batch__isnull=True) | Q(batch_id__in=lots))
     today = timezone.localdate()
     alerts: list[dict] = []
 
@@ -346,7 +369,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
             f"{fr_num(item.quantity)} {item.unit} restant(s) — seuil {fr_num(item.reorder_level)}",
             "/stocks")
 
-    for ev in HealthEvent.objects.filter(farm=farm, status=HealthEvent.Status.DONE, withdrawal_days__gt=0,
+    for ev in HealthEvent.objects.filter(in_scope, farm=farm, status=HealthEvent.Status.DONE, withdrawal_days__gt=0,
                                          date__gte=today - timedelta(days=365)).select_related("batch"):
         end = ev.withdrawal_end
         if end and end >= today:
@@ -354,7 +377,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
                 f"{ev.product or ev.title} — aucune vente avant le {end:%d/%m/%Y}", "/sante", end)
 
     planned = HealthEvent.objects.filter(
-        farm=farm, status=HealthEvent.Status.PLANNED, date__lte=today + timedelta(days=7)
+        in_scope, farm=farm, status=HealthEvent.Status.PLANNED, date__lte=today + timedelta(days=7)
     ).select_related("batch")
     for ev in planned:
         overdue = ev.date < today
@@ -363,7 +386,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
             f"{ev.title}{f' · {ev.batch.code}' if ev.batch else ''} — {ev.date:%d/%m/%Y}", "/sante", ev.date)
 
     for ev in HealthEvent.objects.filter(
-        farm=farm, next_due_date__gte=today - timedelta(days=3), next_due_date__lte=today + timedelta(days=7),
+        in_scope, farm=farm, next_due_date__gte=today - timedelta(days=3), next_due_date__lte=today + timedelta(days=7),
         status=HealthEvent.Status.DONE,
     ).select_related("batch"):
         add("info", "health_reminder", f"Rappel : {ev.title}",
@@ -371,7 +394,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
             ev.next_due_date)
 
     for ev in ReproductionEvent.objects.filter(
-        batch__farm=farm, expected_date__gte=today - timedelta(days=3),
+        Q() if lots is None else Q(batch_id__in=lots), batch__farm=farm, expected_date__gte=today - timedelta(days=3),
         expected_date__lte=today + timedelta(days=14),
     ).select_related("batch"):
         add("info", "birth", "Mise bas attendue",
@@ -379,7 +402,8 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
             ev.expected_date)
 
     if active is None:
-        active = list(Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE).with_headcount())
+        active_qs = Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE)
+        active = list((active_qs if lots is None else active_qs.filter(pk__in=lots)).with_headcount())
     week_ago = today - timedelta(days=7)
     losses_7d = dict(
         DailyLog.objects.filter(batch__in=active, date__gt=week_ago).values_list("batch")
@@ -401,7 +425,7 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
             add("warning", "missing_log", f"Saisie manquante · {b.code}", f"Pas de relevé journalier {since}",
                 "/saisie")
 
-    for bld in Building.objects.filter(farm=farm, is_active=True):
+    for bld in Building.objects.filter(farm=farm, is_active=True) if lots is None else []:
         occ = sum(b.current_count for b in active if b.building_id == bld.pk)
         if occ > bld.capacity:
             add("warning", "capacity", f"Surpeuplement · {bld.name}", f"{occ} têtes pour {bld.capacity} places",
@@ -411,41 +435,46 @@ def farm_alerts(farm: Farm, active: list[Batch] | None = None) -> list[dict]:
     return sorted(alerts, key=lambda a: (order[a["level"]], a["date"] or ""))
 
 
-def farm_agenda(farm: Farm, days: int = 60) -> list[dict]:
+def farm_agenda(farm: Farm, days: int = 60, lots=None) -> list[dict]:
     today = timezone.localdate()
     horizon = today + timedelta(days=days)
     items: list[dict] = []
-    for ev in HealthEvent.objects.filter(farm=farm, status=HealthEvent.Status.PLANNED,
+    in_scope = Q() if lots is None else (Q(batch__isnull=True) | Q(batch_id__in=lots))
+    lot_scope = Q() if lots is None else Q(batch_id__in=lots)
+    for ev in HealthEvent.objects.filter(in_scope, farm=farm, status=HealthEvent.Status.PLANNED,
                                          date__lte=horizon).select_related("batch"):
         items.append({"date": ev.date.isoformat(), "type": "health", "title": ev.title,
                       "subtitle": ev.get_kind_display(), "batch": ev.batch.code if ev.batch else None,
                       "overdue": ev.date < today})
-    for ev in HealthEvent.objects.filter(farm=farm, next_due_date__gte=today, next_due_date__lte=horizon,
+    for ev in HealthEvent.objects.filter(in_scope, farm=farm, next_due_date__gte=today, next_due_date__lte=horizon,
                                          status=HealthEvent.Status.DONE).select_related("batch"):
         items.append({"date": ev.next_due_date.isoformat(), "type": "reminder", "title": f"Rappel {ev.title}",
                       "subtitle": ev.product, "batch": ev.batch.code if ev.batch else None, "overdue": False})
-    for ev in ReproductionEvent.objects.filter(batch__farm=farm, expected_date__gte=today,
+    for ev in ReproductionEvent.objects.filter(lot_scope, batch__farm=farm, expected_date__gte=today,
                                                expected_date__lte=horizon).select_related("batch"):
         items.append({"date": ev.expected_date.isoformat(), "type": "birth", "title": "Mise bas prévue",
                       "subtitle": ev.female_id, "batch": ev.batch.code, "overdue": False})
-    for b in Batch.objects.filter(farm=farm, status=Batch.Status.ACTIVE, target_end_date__isnull=False,
+    for b in Batch.objects.filter(Q() if lots is None else Q(pk__in=lots), farm=farm, status=Batch.Status.ACTIVE,
+                                  target_end_date__isnull=False,
                                   target_end_date__lte=horizon):
         items.append({"date": b.target_end_date.isoformat(), "type": "batch_end", "title": "Sortie prévue",
                       "subtitle": b.name or b.code, "batch": b.code, "overdue": b.target_end_date < today})
     return sorted(items, key=lambda i: i["date"])
 
 
-def farm_profitability(farm: Farm, include_closed: bool = True) -> list[dict]:
+def farm_profitability(farm: Farm, include_closed: bool = True, lots=None) -> list[dict]:
     """Compte de résultat analytique de chaque lot de la ferme (requêtes groupées)."""
-    qs = Batch.objects.filter(farm=farm).select_related("species", "building").prefetch_related("logs")
+    qs = Batch.objects.filter(farm=farm)
+    if lots is not None:
+        qs = qs.filter(pk__in=lots).select_related("species", "building").prefetch_related("logs")
     if not include_closed:
         qs = qs.filter(status=Batch.Status.ACTIVE)
     batches = list(qs.order_by("-start_date"))
-    finance = batch_finance(batches)
+    finance_by_batch = batch_finance(batches)
     consumption = batch_consumption(batches)
     rows = []
     for b in batches:
-        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance.get(b.pk, {}),
+        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance_by_batch.get(b.pk, {}),
                                  consumption=consumption.get(b.pk) or empty_consumption())
         perf.update({"species_name": b.species.name, "species_category": b.species.category, "status": b.status,
                      "name": b.name, "start_date": b.start_date.isoformat()})

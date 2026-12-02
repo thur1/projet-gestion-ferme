@@ -117,7 +117,7 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
 type Kind = 'in' | 'out' | 'loss' | 'adjustment'
 
 export function MovementForm({ open, onOpenChange, itemId, defaultKind = 'in' }: { open: boolean; onOpenChange: (o: boolean) => void; itemId?: string; defaultKind?: Kind }) {
-  const { currency } = useFarm()
+  const { currency, full } = useFarm()
   const { data: items = [] } = useStockItems({ is_active: true })
   const { data: batches = [] } = useBatches({ status: 'active' })
   const save = useSave<Record<string, unknown>>('stock-movements', { invalidate: ['stock-items', 'transactions'], success: 'Mouvement enregistré' })
@@ -157,10 +157,10 @@ export function MovementForm({ open, onOpenChange, itemId, defaultKind = 'in' }:
             value={kind}
             onChange={(v) => setValue('kind', v)}
             options={[
-              { value: 'in', label: 'Entrée' },
+              ...(full ? [{ value: 'in' as Kind, label: 'Entrée' }] : []),
               { value: 'out', label: 'Sortie' },
               { value: 'loss', label: 'Perte' },
-              { value: 'adjustment', label: 'Inventaire' },
+              ...(full ? [{ value: 'adjustment' as Kind, label: 'Inventaire' }] : []),
             ]}
           />
         </div>
@@ -194,9 +194,9 @@ export function MovementForm({ open, onOpenChange, itemId, defaultKind = 'in' }:
           </>
         )}
         {kind === 'out' && (
-          <Field label="Affecter à un lot" hint="Le coût sera imputé au lot">
-            <Select {...register('batch')}>
-              <option value="">Aucun</option>
+          <Field label="Affecter à un lot" hint={full ? 'Le coût sera imputé au lot' : 'Obligatoire : votre accès est limité à certains lots'}>
+            <Select {...register('batch', { required: !full })}>
+              {full && <option value="">Aucun</option>}
               {batches.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}
             </Select>
           </Field>

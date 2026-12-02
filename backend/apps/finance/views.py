@@ -1,7 +1,7 @@
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncMonth
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.core.roles import Role
@@ -13,8 +13,18 @@ from .serializers import TransactionSerializer
 
 class TransactionViewSet(FarmScopedViewSet):
     serializer_class = TransactionSerializer
-    queryset = Transaction.objects.select_related("batch")
+    queryset = Transaction.objects.select_related("batch", "employee")
+    batch_field = "batch"
     write_role = Role.MANAGER
+
+    def get_queryset(self):
+        # Montants visibles uniquement des membres ayant l'accès aux finances
+        return super().get_queryset().filter(farm__organization_id__in=self.scope.finance_orgs())
+
+    def check_role(self, farm, required, batch=None):
+        super().check_role(farm, required, batch)
+        if not self.scope.can_finance(farm.organization_id):
+            raise PermissionDenied("Votre accès ne comprend pas les finances.")
     filterset_fields = {"kind": ["exact"], "category": ["exact"], "batch": ["exact"], "date": ["gte", "lte"]}
     search_fields = ["label", "counterparty", "reference"]
     ordering_fields = ["date", "amount"]

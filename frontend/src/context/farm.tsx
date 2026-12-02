@@ -13,6 +13,12 @@ interface FarmState {
   isLoading: boolean
   select: (id: string) => void
   can: (role: Role) => boolean
+  /** Accès à toute la ferme (bâtiments, livraisons, création de lots…). */
+  full: boolean
+  /** Accès aux montants (finances, ventes, marges). */
+  finance: boolean
+  /** Nombre de lots autorisés si l'accès est limité à des lots. */
+  limitedLots: number | null
   currency: string
 }
 
@@ -41,6 +47,9 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         setSelected(id)
       },
       can: (role) => !!farm?.role && LEVEL[farm.role] >= LEVEL[role],
+      full: farm?.access?.full ?? false,
+      finance: farm?.access?.finance ?? false,
+      limitedLots: farm?.access?.batches ? farm.access.batches.length : null,
     }),
     [farms, farm, isLoading],
   )

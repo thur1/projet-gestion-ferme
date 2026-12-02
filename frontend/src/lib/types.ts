@@ -32,12 +32,29 @@ export interface Organization {
 
 export interface Member {
   id: UUID
+  user: UUID
   email: string
   full_name: string
   role: Role
+  role_label: string
+  farms: UUID[]
+  batches: UUID[]
+  scope: string
+  can_view_finances: boolean
+  expires_at: string | null
+  is_expired: boolean
   last_login: string | null
+  invited_by_name: string | null
   created_at: string
   temporary_password?: string | null
+}
+
+export interface FarmAccess {
+  /** Accès à toute la ferme (sinon limité à certains lots). */
+  full: boolean
+  /** Lots autorisés (null = tous). */
+  batches: UUID[] | null
+  finance: boolean
 }
 
 export interface Farm {
@@ -53,6 +70,7 @@ export interface Farm {
   description: string
   is_active: boolean
   role: Role | null
+  access: FarmAccess | null
   buildings_count: number
   active_batches: number
 }

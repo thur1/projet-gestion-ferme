@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.core.access import accessible_farms, user_can
+from apps.core.access import accessible_farms, get_scope, user_can
 from apps.core.roles import Role
 
 from . import services
@@ -20,8 +20,8 @@ def _manager_farm(request):
         farm_id = uuid.UUID(str(request.data.get("farm", "")))
     except ValueError as exc:
         raise ValidationError({"farm": "Identifiant de ferme invalide."}) from exc
-    farm = get_object_or_404(accessible_farms(request.user).select_related("organization"), pk=farm_id)
-    if not user_can(request, farm, Role.MANAGER):
+    farm = get_object_or_404(accessible_farms(request.user, request).select_related("organization"), pk=farm_id)
+    if not user_can(request, farm, Role.MANAGER) or not get_scope(request).has_full_farm(farm):
         raise PermissionDenied("L'assistant de configuration est réservé aux gestionnaires.")
     return farm
 

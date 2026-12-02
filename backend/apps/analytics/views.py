@@ -4,11 +4,11 @@ import uuid
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.access import accessible_farms
+from apps.core.access import accessible_farms, get_scope
 from apps.finance.models import Transaction
 from apps.livestock.models import Batch, HealthEvent
 
@@ -23,7 +23,12 @@ def _farm(request):
         farm_id = uuid.UUID(farm_id)
     except ValueError as exc:
         raise ValidationError({"farm": "Identifiant invalide."}) from exc
-    return get_object_or_404(accessible_farms(request.user), pk=farm_id)
+    return get_object_or_404(accessible_farms(request.user, request).select_related("organization"), pk=farm_id)
+
+
+def _scope(request, farm):
+    scope = get_scope(request)
+    return scope.allowed_batch_ids(farm), scope.can_finance(farm.organization_id)
 
 
 class DashboardView(APIView):
@@ -33,30 +38,39 @@ class DashboardView(APIView):
             days = min(max(int(request.query_params.get("days", 30)), 7), 365)
         except ValueError as exc:
             raise ValidationError({"days": "Valeur invalide."}) from exc
-        return Response(services.farm_dashboard(farm, days))
+        lots, finance = _scope(request, farm)
+        return Response(services.farm_dashboard(farm, days, lots=lots, finance=finance))
 
 
 class ProfitabilityView(APIView):
     def get(self, request):
+        farm = _farm(request)
+        lots, finance = _scope(request, farm)
+        if not finance:
+            raise PermissionDenied("Votre accès ne comprend pas les finances.")
         include_closed = request.query_params.get("status") != "active"
-        return Response(services.farm_profitability(_farm(request), include_closed))
+        return Response(services.farm_profitability(farm, include_closed, lots=lots))
 
 
 class AlertsView(APIView):
     def get(self, request):
-        return Response(services.farm_alerts(_farm(request)))
+        farm = _farm(request)
+        return Response(services.farm_alerts(farm, lots=_scope(request, farm)[0]))
 
 
 class AgendaView(APIView):
     def get(self, request):
-        return Response(services.farm_agenda(_farm(request)))
+        farm = _farm(request)
+        return Response(services.farm_agenda(farm, lots=_scope(request, farm)[0]))
 
 
 class BatchPerformanceView(APIView):
     def get(self, request, pk):
-        farms = accessible_farms(request.user)
-        batch = get_object_or_404(Batch.objects.select_related("species", "building"), pk=pk, farm__in=farms)
-        return Response(services.batch_performance(batch))
+        scope = get_scope(request)
+        batch = get_object_or_404(Batch.objects.filter(scope.batches_q()).select_related("species", "building", "farm"),
+                                  pk=pk)
+        perf = services.batch_performance(batch)
+        return Response(perf if scope.can_finance(batch.farm.organization_id) else services.strip_money(perf))
 
 
 class ExportView(APIView):
@@ -68,6 +82,11 @@ class ExportView(APIView):
         if kind not in self.EXPORTS:
             raise ValidationError({"kind": "Export inconnu."})
         farm = _farm(request)
+        scope = get_scope(request)
+        if not scope.has_full_farm(farm):
+            raise PermissionDenied("Les exports portent sur toute la ferme : accès complet requis.")
+        if kind in ("operations", "lots") and not scope.can_finance(farm.organization_id):
+            raise PermissionDenied("Cet export contient des montants : accès aux finances requis.")
         response = HttpResponse(content_type="text/csv; charset=utf-8")
         filename = f"{kind}-{farm.name}-{timezone.localdate():%Y%m%d}.csv".replace(" ", "_")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'

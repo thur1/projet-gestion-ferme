@@ -52,7 +52,7 @@ class Command(BaseCommand):
             return
         if existing:
             Organization.objects.filter(memberships__user=existing).delete()
-            User.objects.filter(email__in=[DEMO_EMAIL, "operateur@agritrack.fr"]).delete()
+            User.objects.filter(email__in=[DEMO_EMAIL, "operateur@agritrack.fr", "veto@agritrack.fr"]).delete()
 
         self.currency = opts["devise"]
         self.fx = RATES[self.currency]
@@ -66,11 +66,19 @@ class Command(BaseCommand):
             is_demo=True,
         )
         Membership.objects.create(user=self.user, organization=org, role=Role.OWNER)
-        Membership.objects.create(user=worker, organization=org, role=Role.WORKER)
+        worker_access = Membership.objects.create(user=worker, organization=org, role=Role.WORKER,
+                                                  can_view_finances=False, invited_by=self.user)
 
         self.main_farm(org)
         self.second_farm(org)
         self.audit_trail(worker)
+
+        # Droits fins : l'opérateur ne suit que la volaille ; le vétérinaire a un accès temporaire en lecture
+        worker_access.batches.set(Batch.objects.filter(farm__organization=org, code__in=["PC-2611", "PP-2603"]))
+        vet = User.objects.create_user("veto@agritrack.fr", DEMO_PASSWORD, first_name="Hélène", last_name="Le Goff")
+        vet_access = Membership.objects.create(user=vet, organization=org, role=Role.VIEWER, can_view_finances=False,
+                                               expires_at=self.today + timedelta(days=60), invited_by=self.user)
+        vet_access.batches.set(Batch.objects.filter(farm__organization=org, code__in=["PE-2610", "TR-NAI", "VL-TPX"]))
         self.stdout.write(self.style.SUCCESS(f"Démo prête : {DEMO_EMAIL} / {DEMO_PASSWORD}"))
 
     # ------------------------------------------------------------------ helpers

@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, Download, MapPin, Pencil, Plus, Trash2, UserPlus } from 'lucide-react'
+import { Download, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { handleApiError } from '@/components/forms/util'
+import { Members } from '@/components/members'
 import { PageHeader } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,14 +14,12 @@ import { Confirm } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
-import { Table, Td, Th, Tr } from '@/components/ui/table'
 import { useAuth } from '@/context/auth'
 import { useFarm } from '@/context/farm'
-import { useMembers, useOrganizations } from '@/hooks/api'
+import { useOrganizations } from '@/hooks/api'
 import { api, ApiError, download } from '@/lib/api'
-import { relative } from '@/lib/format'
-import { CURRENCIES, ROLE_HELP, ROLE_LABEL } from '@/lib/labels'
-import type { Farm, Member, Organization, Role, User } from '@/lib/types'
+import { CURRENCIES } from '@/lib/labels'
+import type { Farm, Organization, User } from '@/lib/types'
 
 type Tab = 'profil' | 'fermes' | 'organisation' | 'membres' | 'exports'
 
@@ -199,119 +198,6 @@ function OrganizationSettings({ org }: { org: Organization }) {
   )
 }
 
-function Members({ org }: { org: Organization }) {
-  const qc = useQueryClient()
-  const { user } = useAuth()
-  const { data = [] } = useMembers(org.id)
-  const [open, setOpen] = useState(false)
-  const [created, setCreated] = useState<Member | null>(null)
-  const canManage = org.role === 'owner' || org.role === 'manager'
-  const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm({ defaultValues: { email: '', first_name: '', last_name: '', role: 'worker' as Role } })
-
-  const refresh = () => qc.invalidateQueries({ queryKey: ['members', org.id] })
-  const submit = handleSubmit(async (v) => {
-    try {
-      const m = await api.post<Member>(`organizations/${org.id}/members/`, v)
-      refresh()
-      reset()
-      setOpen(false)
-      if (m.temporary_password) setCreated(m)
-      else toast.success(`${m.full_name} a rejoint l’organisation`)
-    } catch (e) {
-      handleApiError(e, setError, ['email', 'role', 'first_name', 'last_name'])
-    }
-  })
-
-  return (
-    <Card className="overflow-hidden">
-      <CardHeader title="Membres" description="Contrôlez qui accède à quoi" action={canManage && <Button size="sm" onClick={() => setOpen(true)}><UserPlus /> Ajouter</Button>} />
-      <div className="mt-3">
-        <Table>
-          <thead><tr><Th>Membre</Th><Th>Rôle</Th><Th>Dernière connexion</Th><Th /></tr></thead>
-          <tbody>
-            {data.map((m) => (
-              <Tr key={m.id}>
-                <Td>
-                  <p className="font-medium">{m.full_name}</p>
-                  <p className="text-xs text-muted">{m.email}</p>
-                </Td>
-                <Td>
-                  {canManage && m.role !== 'owner' && m.email !== user?.email ? (
-                    <Select
-                      className="h-9 w-40"
-                      value={m.role}
-                      onChange={async (e) => {
-                        try {
-                          await api.patch(`organizations/${org.id}/members/${m.id}/`, { role: e.target.value })
-                          refresh()
-                          toast.success('Rôle mis à jour')
-                        } catch (err) {
-                          toast.error((err as ApiError).message)
-                        }
-                      }}
-                    >
-                      {(['manager', 'worker', 'viewer'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-                    </Select>
-                  ) : (
-                    <Badge tone={m.role === 'owner' ? 'primary' : 'neutral'}>{ROLE_LABEL[m.role]}</Badge>
-                  )}
-                </Td>
-                <Td className="text-muted">{m.last_login ? relative(m.last_login) : 'Jamais'}</Td>
-                <Td align="right">
-                  {org.role === 'owner' && m.role !== 'owner' && (
-                    <Confirm
-                      title={`Retirer ${m.full_name} ?`}
-                      description="La personne perdra immédiatement l’accès à toutes les fermes de l’organisation."
-                      confirmLabel="Retirer"
-                      onConfirm={async () => {
-                        await api.delete(`organizations/${org.id}/members/${m.id}/`)
-                        refresh()
-                        toast.success('Membre retiré')
-                      }}
-                      trigger={(o) => <Button variant="ghost" size="icon" className="size-8 hover:text-danger" aria-label="Retirer" onClick={o}><Trash2 /></Button>}
-                    />
-                  )}
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      </div>
-      <div className="grid gap-3 border-t border-border bg-surface-2/50 p-5 sm:grid-cols-2 lg:grid-cols-4">
-        {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
-          <div key={r}>
-            <p className="text-[13px] font-semibold">{ROLE_LABEL[r]}</p>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted">{ROLE_HELP[r]}</p>
-          </div>
-        ))}
-      </div>
-
-      <Dialog open={open} onOpenChange={setOpen} title="Ajouter un membre" description="Si la personne n’a pas de compte, il est créé avec un mot de passe provisoire." footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Annuler</Button><Button onClick={submit} loading={isSubmitting}>Ajouter</Button></>}>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-          <Field label="E-mail" error={errors.email?.message} className="sm:col-span-2" required><Input type="email" {...register('email', { required: 'Requis' })} /></Field>
-          <Field label="Prénom"><Input {...register('first_name')} /></Field>
-          <Field label="Nom"><Input {...register('last_name')} /></Field>
-          <Field label="Rôle" className="sm:col-span-2" hint={ROLE_HELP.worker}>
-            <Select {...register('role')}>
-              {(['manager', 'worker', 'viewer'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-            </Select>
-          </Field>
-        </form>
-      </Dialog>
-      <Dialog open={!!created} onOpenChange={() => setCreated(null)} title="Compte créé" size="sm" footer={<Button onClick={() => setCreated(null)}>Terminé</Button>}>
-        <p className="text-sm text-muted">Transmettez ces identifiants à <strong className="text-fg">{created?.full_name}</strong>. Le mot de passe ne sera plus affiché.</p>
-        <div className="mt-4 space-y-2 rounded-xl bg-surface-2 p-4 font-mono text-[13px] ring-1 ring-border">
-          <p>{created?.email}</p>
-          <p className="flex items-center justify-between">
-            {created?.temporary_password}
-            <Button size="sm" variant="ghost" onClick={() => { navigator.clipboard?.writeText(created?.temporary_password ?? ''); toast.success('Copié') }}><Copy /> Copier</Button>
-          </p>
-        </div>
-      </Dialog>
-    </Card>
-  )
-}
-
 function Exports() {
   const { farmId, farm } = useFarm()
   const items = [
@@ -341,7 +227,7 @@ function Exports() {
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams()
   const tab = (params.get('tab') as Tab) ?? 'profil'
-  const { farm } = useFarm()
+  const { farm, full } = useFarm()
   const { data: orgs = [] } = useOrganizations()
   const org = orgs.find((o) => o.id === farm?.organization) ?? orgs[0]
 
@@ -357,7 +243,7 @@ export default function SettingsPage() {
             { value: 'fermes', label: 'Fermes' },
             { value: 'organisation', label: 'Organisation' },
             { value: 'membres', label: 'Membres' },
-            { value: 'exports', label: 'Exports' },
+            ...(full ? [{ value: 'exports' as Tab, label: 'Exports' }] : []),
           ]}
         />
       </div>
@@ -365,7 +251,7 @@ export default function SettingsPage() {
       {tab === 'fermes' && <Farms orgs={orgs} />}
       {tab === 'organisation' && org && <OrganizationSettings org={org} />}
       {tab === 'membres' && org && <Members org={org} />}
-      {tab === 'exports' && <Exports />}
+      {tab === 'exports' && full && <Exports />}
     </>
   )
 }

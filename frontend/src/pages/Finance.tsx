@@ -31,7 +31,7 @@ const PERIODS = [
 ]
 
 export default function FinancePage() {
-  const { can, currency, farmId, farm } = useFarm()
+  const { can, currency, farmId, farm, finance, full } = useFarm()
   const [days, setDays] = useState(90)
   const [kind, setKind] = useState<'all' | 'income' | 'expense'>('all')
   const [search, setSearch] = useState('')
@@ -55,6 +55,10 @@ export default function FinancePage() {
   const rows = data.filter((t) => (kind === 'all' || t.kind === kind) && (!search || `${t.label} ${t.counterparty} ${t.batch_code}`.toLowerCase().includes(search.toLowerCase())))
   const marginRate = summary && summary.income ? (summary.margin / summary.income) * 100 : null
 
+  if (!finance) {
+    return <Card><EmptyState icon={Wallet} title="Accès aux finances non autorisé" description="Votre accès ne comprend pas les montants. Demandez-le à l’administrateur de l’exploitation." /></Card>
+  }
+
   return (
     <>
       <PageHeader
@@ -63,9 +67,9 @@ export default function FinancePage() {
         actions={
           <>
             <Segmented value={days} onChange={setDays} options={PERIODS} />
-            <Button variant="secondary" onClick={() => download('exports/operations.csv', { farm: farmId }, `operations-${farm?.code || 'ferme'}.csv`).catch((e) => toast.error(e.message))}>
+            {full && <Button variant="secondary" onClick={() => download('exports/operations.csv', { farm: farmId }, `operations-${farm?.code || 'ferme'}.csv`).catch((e) => toast.error(e.message))}>
               <Download /> Export
-            </Button>
+            </Button>}
             {can('manager') && <Button variant="secondary" onClick={() => setSelling(true)}><HandCoins /> Vente</Button>}
             {can('manager') && <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Opération</Button>}
           </>

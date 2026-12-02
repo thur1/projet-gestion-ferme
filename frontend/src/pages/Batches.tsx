@@ -71,7 +71,7 @@ function BatchCard({ b }: { b: Batch }) {
 }
 
 export default function BatchesPage() {
-  const { can } = useFarm()
+  const { can, full } = useFarm()
   const assistant = useAssistant()
   const [status, setStatus] = useState<'active' | 'closed' | 'all'>('active')
   const [category, setCategory] = useState('')
@@ -98,7 +98,7 @@ export default function BatchesPage() {
         title="Lots & troupeaux"
         description="Chaque lot suit un groupe d’animaux de son entrée à sa sortie."
         actions={
-          can('manager') && (
+          can('manager') && full && (
             <>
               <Button variant="secondary" onClick={assistant.open}><Sparkles /> Assistant IA</Button>
               <Button onClick={() => setOpen(true)}><Plus /> Nouveau lot</Button>
@@ -136,7 +136,7 @@ export default function BatchesPage() {
             icon={Layers}
             title={data.length ? 'Aucun lot ne correspond' : 'Aucun lot pour le moment'}
             description={data.length ? 'Modifiez les filtres de recherche.' : 'Créez votre premier lot pour commencer le suivi.'}
-            action={!data.length && can('manager') && <Button onClick={() => setOpen(true)}><Plus /> Créer un lot</Button>}
+            action={!data.length && can('manager') && full && <Button onClick={() => setOpen(true)}><Plus /> Créer un lot</Button>}
           />
         </Card>
       ) : (

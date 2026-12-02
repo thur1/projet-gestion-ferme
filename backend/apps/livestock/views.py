@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Max, OuterRef, Subquery
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.core import audit
@@ -34,6 +34,7 @@ class SpeciesViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 class BatchViewSet(FarmScopedViewSet):
     serializer_class = BatchSerializer
     queryset = Batch.objects.all()
+    batch_field = "self"
     write_role = Role.MANAGER
     filterset_fields = ["status", "species", "building", "species__category"]
     search_fields = ["code", "name", "breed"]
@@ -68,7 +69,9 @@ class BatchViewSet(FarmScopedViewSet):
     def sell(self, request, pk=None):
         """Vente guidée : recette imputée au lot, sortie des animaux, clôture éventuelle."""
         batch = self.get_object()
-        self.check_role(batch.farm, Role.MANAGER)
+        self.check_role(batch.farm, Role.MANAGER, batch)
+        if not self.scope.can_finance(batch.farm.organization_id):
+            raise PermissionDenied("Votre accès ne comprend pas les finances : vente impossible.")
         serializer = BatchSaleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -116,7 +119,7 @@ class BatchViewSet(FarmScopedViewSet):
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
         batch = self.get_object()
-        self.check_role(batch.farm, Role.MANAGER)
+        self.check_role(batch.farm, Role.MANAGER, batch)
         if batch.status == Batch.Status.CLOSED:
             raise ValidationError({"detail": "Ce lot est déjà clôturé."})
         serializer = BatchCloseSerializer(data=request.data)
@@ -137,7 +140,7 @@ class BatchViewSet(FarmScopedViewSet):
     @action(detail=True, methods=["post"])
     def reopen(self, request, pk=None):
         batch = self.get_object()
-        self.check_role(batch.farm, Role.MANAGER)
+        self.check_role(batch.farm, Role.MANAGER, batch)
         batch.status, batch.end_date, batch.closing_reason = Batch.Status.ACTIVE, None, ""
         batch.save()
         audit.record(user=request.user, action=AuditLog.Action.UPDATE, instance=batch, farm=batch.farm,
@@ -149,6 +152,7 @@ class DailyLogViewSet(FarmScopedViewSet):
     serializer_class = DailyLogSerializer
     queryset = DailyLog.objects.select_related("batch", "feed_item", "created_by")
     farm_field = "batch__farm"
+    batch_field = "batch"
     filterset_fields = {"batch": ["exact"], "date": ["gte", "lte", "exact"]}
     ordering_fields = ["date"]
 
@@ -189,6 +193,7 @@ class DailyLogViewSet(FarmScopedViewSet):
 class HealthEventViewSet(FarmScopedViewSet):
     serializer_class = HealthEventSerializer
     queryset = HealthEvent.objects.select_related("batch", "stock_item", "created_by")
+    batch_field = "batch"
     filterset_fields = {"kind": ["exact"], "status": ["exact"], "batch": ["exact"], "date": ["gte", "lte"]}
     search_fields = ["title", "product", "veterinarian", "notes"]
     ordering_fields = ["date"]
@@ -222,6 +227,7 @@ class ReproductionEventViewSet(FarmScopedViewSet):
     serializer_class = ReproductionEventSerializer
     queryset = ReproductionEvent.objects.select_related("batch", "batch__species")
     farm_field = "batch__farm"
+    batch_field = "batch"
     filterset_fields = {"kind": ["exact"], "batch": ["exact"], "date": ["gte", "lte"]}
     search_fields = ["female_id", "male_id", "notes"]
 

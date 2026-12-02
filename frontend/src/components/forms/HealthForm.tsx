@@ -29,7 +29,7 @@ interface Values {
 const FIELDS = ['status', 'kind', 'date', 'batch', 'title', 'product', 'dose', 'animals_count', 'veterinarian', 'withdrawal_days', 'next_due_date', 'stock_item', 'stock_quantity', 'notes']
 
 export function HealthForm({ open, onOpenChange, event, batchId }: { open: boolean; onOpenChange: (o: boolean) => void; event?: HealthEvent; batchId?: string }) {
-  const { farmId } = useFarm()
+  const { farmId, full } = useFarm()
   const { data: batches = [] } = useBatches({ status: 'active' })
   const { data: items = [] } = useStockItems({ is_active: true })
   const products = items.filter((i) => ['medicine', 'vaccine', 'supplement', 'hygiene'].includes(i.category))
@@ -100,7 +100,7 @@ export function HealthForm({ open, onOpenChange, event, batchId }: { open: boole
         </Field>
         <Field label="Lot concerné" error={errors.batch?.message} hint="Laisser vide pour toute la ferme">
           <Select {...register('batch')}>
-            <option value="">Toute la ferme</option>
+            {full ? <option value="">Toute la ferme</option> : <option value="">Sélectionner un lot…</option>}
             {batches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.species_name}</option>)}
           </Select>
         </Field>

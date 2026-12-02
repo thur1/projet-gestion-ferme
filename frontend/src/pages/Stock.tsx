@@ -20,7 +20,8 @@ import { SPECIES_META, STOCK_CATEGORIES } from '@/lib/labels'
 import type { StockItem } from '@/lib/types'
 
 function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustment') => void }) {
-  const { can, currency } = useFarm()
+  const { can: canRole, currency, full, finance } = useFarm()
+  const can = (r: Parameters<typeof canRole>[0]) => canRole(r) && (r !== 'manager' || full)
   const { data = [], isLoading } = useStockItems()
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
@@ -91,15 +92,15 @@ function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustme
                       {i.is_low && <TriangleAlert className={cn('size-4 shrink-0', q <= 0 ? 'text-danger' : 'text-warning')} />}
                     </div>
                   </Td>
-                  <Td align="right" className="text-muted">{money(i.avg_unit_cost, currency, 2)}</Td>
-                  <Td align="right">{money(i.stock_value, currency)}</Td>
+                  <Td align="right" className="text-muted">{finance ? money(i.avg_unit_cost, currency, 2) : '—'}</Td>
+                  <Td align="right">{finance ? money(i.stock_value, currency) : '—'}</Td>
                   <Td align="right">
                     <div className="flex justify-end gap-1">
                       {can('worker') && (
                         <>
-                          <Button variant="ghost" size="icon" className="size-8" aria-label="Entrée" title="Entrée" onClick={() => onMove(i.id, 'in')}><ArrowDownLeft /></Button>
+                          {full && <Button variant="ghost" size="icon" className="size-8" aria-label="Entrée" title="Entrée" onClick={() => onMove(i.id, 'in')}><ArrowDownLeft /></Button>}
                           <Button variant="ghost" size="icon" className="size-8" aria-label="Sortie" title="Sortie" onClick={() => onMove(i.id, 'out')}><ArrowUpRight /></Button>
-                          <Button variant="ghost" size="icon" className="size-8" aria-label="Inventaire" title="Inventaire" onClick={() => onMove(i.id, 'adjustment')}><Scale /></Button>
+                          {full && <Button variant="ghost" size="icon" className="size-8" aria-label="Inventaire" title="Inventaire" onClick={() => onMove(i.id, 'adjustment')}><Scale /></Button>}
                         </>
                       )}
                       {can('manager') && <Button variant="ghost" size="icon" className="size-8" aria-label="Modifier" onClick={() => { setEdit(i); setOpen(true) }}><Pencil /></Button>}
@@ -167,7 +168,7 @@ function Movements() {
 }
 
 export default function StockPage() {
-  const { can, currency } = useFarm()
+  const { can, currency, full, finance } = useFarm()
   const { data: items = [], isLoading } = useStockItems({ is_active: true })
   const [tab, setTab] = useState<'items' | 'movements'>('items')
   const [move, setMove] = useState<{ open: boolean; item?: string; kind: 'in' | 'out' | 'adjustment' }>({ open: false, kind: 'in' })
@@ -175,8 +176,8 @@ export default function StockPage() {
   useCreateParam(
     useCallback((v: string) => {
       if (v === 'article') return false
-      setMove({ open: true, kind: 'in' })
-    }, []),
+      setMove({ open: true, kind: full ? 'in' : 'out' })
+    }, [full]),
   )
   const value = items.reduce((s, i) => s + Number(i.stock_value), 0)
   const low = items.filter((i) => i.is_low)
@@ -187,10 +188,10 @@ export default function StockPage() {
       <PageHeader
         title="Stocks"
         description="Aliments, produits vétérinaires et consommables — valorisés au coût moyen pondéré."
-        actions={can('worker') && <Button onClick={() => setMove({ open: true, kind: 'in' })}><PackagePlus /> Mouvement</Button>}
+        actions={can('worker') && <Button onClick={() => setMove({ open: true, kind: full ? 'in' : 'out' })}><PackagePlus /> Mouvement</Button>}
       />
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Kpi label="Valeur du stock" icon={Boxes} value={moneyShort(value, currency)} loading={isLoading} />
+        <Kpi label="Valeur du stock" icon={Boxes} value={finance ? moneyShort(value, currency) : '—'} loading={isLoading} />
         <Kpi label="Articles suivis" icon={Package} value={items.length} loading={isLoading} />
         <Kpi label="Sous le seuil" icon={TriangleAlert} value={low.length} hint={low.slice(0, 2).map((i) => i.name).join(', ')} loading={isLoading} />
         <Kpi label="Aliments disponibles" icon={Package} value={num(feedKg / 1000, 1)} unit="t" loading={isLoading} />

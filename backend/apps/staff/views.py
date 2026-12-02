@@ -10,7 +10,6 @@ from apps.core import audit
 from apps.core.models import AuditLog
 from apps.core.roles import Role
 from apps.core.viewsets import FarmScopedViewSet
-from apps.farms.models import Membership
 from apps.finance.models import Transaction
 from apps.finance.serializers import TransactionSerializer
 from apps.livestock.models import Batch
@@ -29,11 +28,12 @@ class EmployeeViewSet(FarmScopedViewSet):
     search_fields = ["first_name", "last_name", "position"]
 
     def get_queryset(self):
-        managed = Membership.objects.filter(
-            user=self.request.user, role__in=[Role.OWNER, Role.MANAGER]
-        ).values("organization")
+        from apps.farms.models import Farm
+
+        managed = [org for org, a in self.scope.orgs.items() if a.role in (Role.OWNER, Role.MANAGER) and a.finance]
+        full_farms = Farm.objects.filter(self.scope.full_farms_q()).values("id")
         return (
-            super().get_queryset().filter(farm__organization__in=managed)
+            super().get_queryset().filter(farm__organization_id__in=managed, farm__in=full_farms)
             .annotate(total_paid=Sum("payments__amount"), last_paid=Max("payments__date"))
             .order_by("-is_active", "first_name", "last_name")
         )

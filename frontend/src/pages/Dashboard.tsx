@@ -98,7 +98,7 @@ function Agenda() {
 export default function DashboardPage() {
   const [days, setDays] = useState(30)
   const { user } = useAuth()
-  const { farm, currency, farms, isLoading: farmsLoading } = useFarm()
+  const { farm, currency, farms, isLoading: farmsLoading, finance, full } = useFarm()
   const { data, isLoading, error, refetch } = useDashboard(days)
   const navigate = useNavigate()
   const loading = isLoading || !data
@@ -126,7 +126,7 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow={date(new Date(), 'EEEE d MMMM yyyy')}
         title={`${greeting()}, ${user?.first_name || ''}`.trim()}
-        description={farm ? `Vue d’ensemble de ${farm.name}` : undefined}
+        description={farm ? (full ? `Vue d’ensemble de ${farm.name}` : `Vos lots à ${farm.name}`) : undefined}
         actions={
           <Segmented
             value={days}
@@ -139,7 +139,7 @@ export default function DashboardPage() {
           />
         }
       />
-      {data && <Onboarding hasLogs={data.series.some((s) => s.feed_kg > 0 || s.mortality > 0 || s.eggs > 0 || s.milk_l > 0)} />}
+      {data && full && <Onboarding hasLogs={data.series.some((s) => s.feed_kg > 0 || s.mortality > 0 || s.eggs > 0 || s.milk_l > 0)} />}
       {error && <ErrorState message={(error as Error).message} onRetry={() => refetch()} />}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -174,14 +174,16 @@ export default function DashboardPage() {
         ) : (
           <Kpi label="Aliment distribué" icon={Wheat} loading={loading} value={compact(c?.feed_kg)} unit="kg" deltaPct={c && p ? delta(c.feed_kg, p.feed_kg) : null} goodWhen="down" />
         )}
-        <Kpi
+        {finance ? <Kpi
           label="Recettes − dépenses"
           icon={Wallet}
           loading={loading}
           value={moneyShort(c?.margin, currency)}
           deltaPct={c && p ? delta(c.margin, p.margin) : null}
           hint={c && `Trésorerie de la période · ${money(c.income, currency)} de recettes`}
-        />
+        /> : (
+          <Kpi label="Aliment distribué" icon={Wheat} loading={loading} value={compact(c?.feed_kg)} unit="kg" deltaPct={c && p ? delta(c.feed_kg, p.feed_kg) : null} goodWhen="down" />
+        )}
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -231,7 +233,7 @@ export default function DashboardPage() {
                     <Th align="right">Âge</Th>
                     <Th align="right">Mortalité</Th>
                     <Th align="right">Indicateur clé</Th>
-                    <Th align="right">Marge</Th>
+                    {finance && <Th align="right">Marge</Th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -262,9 +264,11 @@ export default function DashboardPage() {
                           <span className="text-subtle">—</span>
                         )}
                       </Td>
-                      <Td align="right" className={cn('font-medium', b.margin < 0 ? 'text-danger' : 'text-success')}>
-                        {money(b.margin, currency)}
-                      </Td>
+                      {finance && (
+                        <Td align="right" className={cn('font-medium', (b.margin ?? 0) < 0 ? 'text-danger' : 'text-success')}>
+                          {money(b.margin, currency)}
+                        </Td>
+                      )}
                     </Tr>
                   ))}
                 </tbody>

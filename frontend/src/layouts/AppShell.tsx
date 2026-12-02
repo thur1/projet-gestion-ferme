@@ -10,6 +10,7 @@ import {
   History,
   LayoutDashboard,
   Layers,
+  Lock,
   LogOut,
   Menu as MenuIcon,
   Moon,
@@ -49,6 +50,8 @@ interface NavEntry {
   to: string
   label: string
   icon: LucideIcon
+  /** Affiché seulement si l'accès de l'utilisateur le permet. */
+  show?: (a: ReturnType<typeof useFarm>) => boolean
 }
 
 const NAV: { title: string; items: NavEntry[] }[] = [
@@ -56,7 +59,7 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     title: 'Pilotage',
     items: [
       { to: '/', label: 'Tableau de bord', icon: LayoutDashboard },
-      { to: '/saisie', label: 'Saisie du jour', icon: ClipboardPen },
+      { to: '/saisie', label: 'Saisie du jour', icon: ClipboardPen, show: (a) => a.can('worker') },
     ],
   },
   {
@@ -72,14 +75,14 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     title: 'Gestion',
     items: [
       { to: '/stocks', label: 'Stocks', icon: Package },
-      { to: '/finances', label: 'Finances', icon: Wallet },
-      { to: '/personnel', label: 'Personnel', icon: Users },
+      { to: '/finances', label: 'Finances', icon: Wallet, show: (a) => a.finance },
+      { to: '/personnel', label: 'Personnel', icon: Users, show: (a) => a.can('manager') && a.finance && a.full },
     ],
   },
   {
     title: 'Administration',
     items: [
-      { to: '/activite', label: 'Journal d’activité', icon: History },
+      { to: '/activite', label: 'Journal d’activité', icon: History, show: (a) => a.can('manager') && a.full },
       { to: '/parametres', label: 'Paramètres', icon: Settings },
     ],
   },
@@ -131,7 +134,8 @@ function FarmSwitcher() {
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user, logout } = useAuth()
-  const { farm } = useFarm()
+  const access = useFarm()
+  const { farm } = access
   const { dark, toggle } = useTheme()
   const navigate = useNavigate()
   return (
@@ -147,7 +151,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <div key={group.title}>
             <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">{group.title}</p>
             <ul className="space-y-0.5">
-              {group.items.map(({ to, label, icon: Icon }) => (
+              {group.items.filter((i) => !i.show || i.show(access)).map(({ to, label, icon: Icon }) => (
                 <li key={to}>
                   <NavLink
                     to={to}
@@ -282,6 +286,21 @@ function SearchButton() {
   )
 }
 
+/** Rappelle à l'utilisateur que son accès est restreint. */
+function ScopeChip() {
+  const { limitedLots, finance, full } = useFarm()
+  if (full && finance) return null
+  const parts = [limitedLots !== null ? `${limitedLots} lot(s)` : null, !finance ? 'sans finances' : null].filter(Boolean)
+  return (
+    <span
+      className="hidden items-center gap-1.5 whitespace-nowrap rounded-full bg-info-soft px-2.5 py-1 text-xs font-medium text-info sm:inline-flex"
+      title="Votre accès est limité par l’administrateur de l’exploitation."
+    >
+      <Lock className="size-3.5" /> Accès limité · {parts.join(' · ')}
+    </span>
+  )
+}
+
 function ThemeButton() {
   const { dark, toggle } = useTheme()
   return (
@@ -323,6 +342,7 @@ function Shell() {
           </Button>
           <Logo className="lg:hidden [&_span]:text-[15px]" />
           <SearchButton />
+          <ScopeChip />
           <div className="flex-1" />
           <OfflineSync />
           <ThemeButton />
@@ -353,8 +373,8 @@ function Shell() {
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
-        <ul className="grid grid-cols-5">
-          {MOBILE_NAV.map(({ to, label, icon: Icon }) => (
+        <ul className={cn('grid', can('worker') ? 'grid-cols-5' : 'grid-cols-4')}>
+          {MOBILE_NAV.filter((n) => n.to !== '/saisie' || can('worker')).map(({ to, label, icon: Icon }) => (
             <li key={to}>
               <NavLink
                 to={to}

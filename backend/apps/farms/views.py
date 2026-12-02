@@ -6,7 +6,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.core import audit
-from apps.core.access import accessible_farms, role_for_organization
+from apps.core.access import accessible_farms, get_scope, role_for_organization
 from apps.core.models import AuditLog
 from apps.core.roles import Role, has_role
 from apps.core.viewsets import FarmScopedViewSet
@@ -17,8 +17,8 @@ from .serializers import (
     AuditLogSerializer,
     BuildingSerializer,
     FarmSerializer,
-    MemberInviteSerializer,
     MemberSerializer,
+    MemberWriteSerializer,
     OrganizationSerializer,
 )
 
@@ -30,7 +30,7 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
     def get_queryset(self):
         my_role = Membership.objects.filter(organization=OuterRef("pk"), user=self.request.user).values("role")
         return (
-            Organization.objects.filter(memberships__user=self.request.user)
+            Organization.objects.filter(pk__in=list(get_scope(self.request).orgs))
             .annotate(
                 my_role=Subquery(my_role),
                 farms_count=Count("farms", distinct=True),
@@ -63,18 +63,28 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
             or StockMovement.objects.filter(item__farm__organization=org, unit_cost__isnull=False).exists()
         )
 
+    def _members_manager(self, org):
+        """Gérer les membres : propriétaire, ou gestionnaire ayant accès à toute l'organisation."""
+        access = get_scope(self.request).access(org.pk)
+        if access is None or not has_role(access.role, Role.MANAGER) or not access.org_wide:
+            raise PermissionDenied("Seuls les propriétaires et les gestionnaires de toute l'organisation gèrent "
+                                   "les membres.")
+        return access.role
+
     @action(detail=True, methods=["get", "post"])
     def members(self, request, pk=None):
         org = self.get_object()
         if request.method == "GET":
-            qs = org.memberships.select_related("user").order_by("user__email")
-            return Response(MemberSerializer(qs, many=True).data)
-        self._require(org, Role.MANAGER)
-        serializer = MemberInviteSerializer(data=request.data, context={"organization": org})
+            qs = org.memberships.select_related("user", "invited_by").prefetch_related("farms", "batches")
+            return Response(MemberSerializer(qs.order_by("user__email"), many=True).data)
+        actor_role = self._members_manager(org)
+        serializer = MemberWriteSerializer(
+            data=request.data, context={"organization": org, "actor_role": actor_role, "actor": request.user}
+        )
         serializer.is_valid(raise_exception=True)
         membership = serializer.save()
         audit.record(user=request.user, action=AuditLog.Action.CREATE, instance=membership, organization=org,
-                     changes={"role": membership.role})
+                     changes={"role": membership.role, "périmètre": MemberSerializer(membership).data["scope"]})
         data = MemberSerializer(membership).data
         data["temporary_password"] = membership.temporary_password
         return Response(data, status=status.HTTP_201_CREATED)
@@ -82,24 +92,43 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
     @action(detail=True, methods=["patch", "delete"], url_path=r"members/(?P<member_id>[0-9a-f-]+)")
     def member(self, request, pk=None, member_id=None):
         org = self.get_object()
-        self._require(org, Role.OWNER if request.method == "DELETE" else Role.MANAGER)
+        actor_role = self._members_manager(org)
         membership = org.memberships.filter(pk=member_id).select_related("user").first()
         if membership is None:
             raise ValidationError({"detail": "Membre introuvable."})
-        if membership.role == Role.OWNER:
-            raise ValidationError({"detail": "Le rôle du propriétaire ne peut pas être modifié."})
+        if membership.user_id == request.user.id:
+            raise ValidationError({"detail": "Vous ne pouvez pas modifier vos propres droits."})
+        if actor_role != Role.OWNER and membership.role in (Role.OWNER, Role.MANAGER):
+            raise PermissionDenied("Seul un propriétaire peut modifier un gestionnaire ou un propriétaire.")
+        owners = org.memberships.filter(role=Role.OWNER).count()
         if request.method == "DELETE":
+            if membership.role == Role.OWNER and owners <= 1:
+                raise ValidationError({"detail": "Impossible de retirer le dernier propriétaire."})
             audit.record(user=request.user, action=AuditLog.Action.DELETE, instance=membership, organization=org)
             membership.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
-        role = request.data.get("role")
-        if role not in {Role.MANAGER, Role.WORKER, Role.VIEWER}:
-            raise ValidationError({"role": "Rôle invalide."})
-        membership.role = role
-        membership.save(update_fields=["role", "updated_at"])
+
+        before = MemberSerializer(membership).data
+        payload = {
+            "role": membership.role, "can_view_finances": membership.can_view_finances,
+            "expires_at": membership.expires_at,
+            "farms": [str(f) for f in membership.farms.values_list("pk", flat=True)],
+            "batches": [str(b) for b in membership.batches.values_list("pk", flat=True)],
+            **request.data,
+        }
+        serializer = MemberWriteSerializer(
+            membership, data=payload, context={"organization": org, "actor_role": actor_role, "actor": request.user}
+        )
+        serializer.is_valid(raise_exception=True)
+        if membership.role == Role.OWNER and serializer.validated_data["role"] != Role.OWNER and owners <= 1:
+            raise ValidationError({"role": "L'organisation doit garder au moins un propriétaire."})
+        membership = serializer.save()
+        after = MemberSerializer(membership).data
+        changes = {k: {"from": before[k], "to": after[k]} for k in ("role", "scope", "can_view_finances",
+                                                                     "expires_at") if before[k] != after[k]}
         audit.record(user=request.user, action=AuditLog.Action.UPDATE, instance=membership, organization=org,
-                     changes={"role": role})
-        return Response(MemberSerializer(membership).data)
+                     changes=changes)
+        return Response(after)
 
 
 class FarmViewSet(viewsets.ModelViewSet):
@@ -108,7 +137,7 @@ class FarmViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            accessible_farms(self.request.user)
+            accessible_farms(self.request.user, self.request)
             .select_related("organization")
             .annotate(
                 buildings_count=Count("buildings", distinct=True),
@@ -120,12 +149,7 @@ class FarmViewSet(viewsets.ModelViewSet):
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
         if self.request.user.is_authenticated:
-            ctx["roles"] = {
-                str(org_id): role
-                for org_id, role in Membership.objects.filter(user=self.request.user).values_list(
-                    "organization_id", "role"
-                )
-            }
+            ctx["scope"] = get_scope(self.request)
         return ctx
 
     def _require(self, organization_id, role):
@@ -180,7 +204,6 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ["object_repr", "model", "user__email"]
 
     def get_queryset(self):
-        orgs = Membership.objects.filter(
-            user=self.request.user, role__in=[Role.OWNER, Role.MANAGER]
-        ).values("organization")
+        scope = get_scope(self.request)
+        orgs = [org for org, a in scope.orgs.items() if a.org_wide and a.role in (Role.OWNER, Role.MANAGER)]
         return AuditLog.objects.filter(organization__in=orgs).select_related("user", "farm")

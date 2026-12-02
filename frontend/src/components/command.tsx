@@ -68,7 +68,7 @@ const group = '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1.5 [&_
 export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const { farms, farm, select, can } = useFarm()
+  const { farms, farm, select, can, full, finance } = useFarm()
   const { logout } = useAuth()
   const { dark, toggle } = useTheme()
   const { data: batches = [] } = useBatches()
@@ -117,10 +117,10 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
               <Item value="saisie du jour relevé" icon={ClipboardPen} onSelect={() => run(() => navigate('/saisie'))}>Faire la saisie du jour</Item>
               <Item value="nouvel événement sanitaire vaccin traitement" icon={Stethoscope} onSelect={() => run(() => navigate('/sante?nouveau=1'))}>Enregistrer un soin / vaccin</Item>
               <Item value="mouvement de stock livraison achat" icon={PackagePlus} onSelect={() => run(() => navigate('/stocks?nouveau=1'))}>Mouvement de stock</Item>
-              {can('manager') && <Item value="assistant ia configuration intelligence artificielle" icon={Sparkles} onSelect={() => run(assistant.open)}>Configurer avec l’assistant IA</Item>}
-              {can('manager') && <Item value="nouveau lot bande" icon={Plus} onSelect={() => run(() => navigate('/lots?nouveau=1'))}>Créer un lot</Item>}
-              {can('manager') && <Item value="vente vendre animaux oeufs lait recette" icon={HandCoins} onSelect={() => run(() => navigate('/finances?nouveau=vente'))}>Enregistrer une vente</Item>}
-              {can('manager') && <Item value="nouvelle opération dépense recette" icon={Wallet} onSelect={() => run(() => navigate('/finances?nouveau=1'))}>Nouvelle opération financière</Item>}
+              {can('manager') && full && <Item value="assistant ia configuration intelligence artificielle" icon={Sparkles} onSelect={() => run(assistant.open)}>Configurer avec l’assistant IA</Item>}
+              {can('manager') && full && <Item value="nouveau lot bande" icon={Plus} onSelect={() => run(() => navigate('/lots?nouveau=1'))}>Créer un lot</Item>}
+              {can('manager') && finance && <Item value="vente vendre animaux oeufs lait recette" icon={HandCoins} onSelect={() => run(() => navigate('/finances?nouveau=vente'))}>Enregistrer une vente</Item>}
+              {can('manager') && finance && <Item value="nouvelle opération dépense recette" icon={Wallet} onSelect={() => run(() => navigate('/finances?nouveau=1'))}>Nouvelle opération financière</Item>}
             </Command.Group>
           )}
 
@@ -144,7 +144,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
           )}
 
           <Command.Group heading="Navigation" className={group}>
-            {PAGES.map((p) => (
+            {PAGES.filter((p) => (p.to !== '/finances' || finance) && (p.to !== '/personnel' || (finance && full && can('manager'))) && (p.to !== '/activite' || (full && can('manager')))).map((p) => (
               <Item key={p.to} value={`${p.label} ${p.keywords ?? ''}`} icon={p.icon} onSelect={() => run(() => navigate(p.to))}>
                 {p.label}
               </Item>

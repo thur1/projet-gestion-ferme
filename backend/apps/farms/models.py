@@ -26,6 +26,15 @@ class Membership(BaseModel):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="memberships")
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField("rôle", max_length=10, choices=Role.choices, default=Role.WORKER)
+    # Périmètre : vide = toute l'organisation. Des lots → accès limité à ces lots (et leurs fermes, en lecture).
+    farms = models.ManyToManyField("farms.Farm", blank=True, related_name="scoped_memberships",
+                                   verbose_name="fermes autorisées")
+    batches = models.ManyToManyField("livestock.Batch", blank=True, related_name="scoped_memberships",
+                                     verbose_name="lots autorisés")
+    can_view_finances = models.BooleanField("accès aux finances", default=True)
+    expires_at = models.DateField("accès jusqu'au", null=True, blank=True)
+    invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
 
     class Meta:
         verbose_name = "membre"

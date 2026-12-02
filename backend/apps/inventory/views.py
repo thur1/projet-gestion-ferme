@@ -49,7 +49,7 @@ class StockItemViewSet(FarmScopedViewSet):
         unpriced = Sum("movements__delta", filter=Q(
             movements__kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS]
         ) & (Q(movements__unit_cost__isnull=True) | Q(movements__unit_cost=0)))
-        return super().get_queryset().annotate(unpriced_total=unpriced)
+        return super().get_queryset().annotate(unpriced_total=unpriced).order_by("name")
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("initial_quantity", None)
@@ -68,6 +68,7 @@ class StockMovementViewSet(FarmScopedViewSet):
     serializer_class = StockMovementSerializer
     queryset = StockMovement.objects.select_related("item", "batch", "created_by")
     farm_field = "item__farm"
+    batch_field = "batch"
     filterset_fields = {"item": ["exact"], "kind": ["exact"], "batch": ["exact"], "date": ["gte", "lte"],
                         "item__category": ["exact"]}
     search_fields = ["item__name", "reason", "reference"]
@@ -77,7 +78,7 @@ class StockMovementViewSet(FarmScopedViewSet):
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
         item = data.pop("item")
-        self.check_role(item.farm, Role.WORKER)
+        self.check_role(item.farm, Role.WORKER, data.get("batch"))
         record_expense = data.pop("record_expense", False)
         with transaction.atomic():
             movement = services.create_movement(item=item, user=request.user, **data)
@@ -94,7 +95,7 @@ class StockMovementViewSet(FarmScopedViewSet):
         return Response(self.get_serializer(movement).data, status=status.HTTP_201_CREATED)
 
     def perform_destroy(self, instance):
-        self.check_role(instance.item.farm, Role.MANAGER)
+        self.check_role(instance.item.farm, Role.MANAGER, instance.batch)
         if instance.daily_log_id or instance.health_event_id:
             raise ValidationError({"detail": "Mouvement automatique : modifiez la saisie d'origine."})
         with transaction.atomic():
