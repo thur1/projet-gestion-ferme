@@ -43,6 +43,10 @@ class Transaction(TrackedModel):
     )
     counterparty = models.CharField("client / fournisseur", max_length=120, blank=True)
     reference = models.CharField("référence", max_length=60, blank=True)
+    employee = models.ForeignKey(
+        "staff.Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="payments",
+        editable=False, verbose_name="salarié",
+    )
     stock_movement = models.OneToOneField(
         "inventory.StockMovement", on_delete=models.CASCADE, null=True, blank=True,
         related_name="transaction", editable=False,

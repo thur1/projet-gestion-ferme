@@ -27,6 +27,7 @@ import { HealthForm } from '@/components/forms/HealthForm'
 import { SaleForm } from '@/components/forms/SaleForm'
 import { ReproForm } from '@/components/forms/ReproForm'
 import { TransactionForm } from '@/components/forms/TransactionForm'
+import { CostBreakdown, UnpricedWarning } from '@/components/costs'
 import { Kpi } from '@/components/kpi'
 import { SpeciesIcon } from '@/components/species'
 import { Badge } from '@/components/ui/badge'
@@ -254,21 +255,27 @@ function EconomyTab({ batch, perf }: { batch: Batch; perf?: BatchPerformance }) 
       <Card className="p-5">
         <h3 className="text-[15px] font-semibold">Compte de résultat du lot</h3>
         <dl className="mt-4 space-y-3 text-sm">
-          <div className="flex justify-between"><dt className="text-muted">Recettes</dt><dd className="font-medium tabular text-success">{money(perf?.income, currency)}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">Charges directes</dt><dd className="tabular">{money((perf?.expense ?? 0) - (perf?.consumption_cost ?? 0), currency)}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">Consommations de stock</dt><dd className="tabular">{money(perf?.consumption_cost, currency)}</dd></div>
-          <div className="flex justify-between border-t border-border pt-3 text-[15px]"><dt className="font-semibold">Marge</dt><dd className={cn('font-semibold tabular', (perf?.margin ?? 0) < 0 ? 'text-danger' : 'text-success')}>{money(perf?.margin, currency)}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">Marge par tête</dt><dd className="tabular">{money(perf?.margin_per_head, currency, 2)}</dd></div>
-          {perf?.unit_cost && <div className="flex justify-between"><dt className="text-muted">{perf.unit_cost.label}</dt><dd className="tabular">{money(perf.unit_cost.value, currency, 3)}</dd></div>}
+          <div className="flex justify-between"><dt className="text-muted">Recettes (ventes)</dt><dd className="font-medium tabular text-success">{money(perf?.income, currency)}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted">Coûts totaux</dt><dd className="font-medium tabular">− {money(perf?.expense, currency)}</dd></div>
+          <div className="flex justify-between border-t border-border pt-3 text-[15px]"><dt className="font-semibold">{(perf?.income ?? 0) > 0 ? 'Bénéfice du lot' : 'Résultat provisoire'}</dt><dd className={cn('font-semibold tabular', (perf?.margin ?? 0) < 0 ? 'text-danger' : 'text-success')}>{money(perf?.margin, currency)}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted">Par tête (effectif initial)</dt><dd className="tabular">{money(perf?.margin_per_head, currency, 2)}</dd></div>
+          {perf?.unit_cost && <div className="flex justify-between"><dt className="text-muted">{perf.unit_cost.label}</dt><dd className="tabular">{money(perf.unit_cost.value, currency, 2)}</dd></div>}
         </dl>
+        {perf && (
+          <div className="mt-5 space-y-3">
+            <p className="text-[13px] font-semibold">Répartition des coûts</p>
+            <CostBreakdown perf={perf} currency={currency} />
+            <UnpricedWarning perf={perf} />
+          </div>
+        )}
         <div className="mt-5 rounded-xl bg-surface-2 p-3.5 text-xs leading-relaxed text-muted ring-1 ring-border">
           <p className="font-semibold text-fg">Comment est calculée la marge ?</p>
           <p className="mt-1">
-            <strong>Marge = recettes − charges directes − consommations de stock.</strong>
+            <strong>Résultat = ventes − (achat des animaux + alimentation + santé + main-d’œuvre + autres charges).</strong>
           </p>
           <ul className="mt-1.5 list-disc space-y-1 pl-4">
             <li><strong>Recettes</strong> : ventes imputées au lot dans Finances.</li>
-            <li><strong>Charges directes</strong> : achat des animaux et dépenses imputées au lot.</li>
+            <li><strong>Achat, main-d’œuvre, autres</strong> : dépenses imputées au lot (paye des salariés qui le suivent comprise).</li>
             <li><strong>Consommations</strong> : aliments et produits vétérinaires prélevés du stock lors des saisies et des soins, valorisés au coût moyen d’achat.</li>
           </ul>
           <p className="mt-1.5">Tant qu’aucune vente n’est enregistrée, la marge est négative : elle reflète les coûts déjà engagés.</p>

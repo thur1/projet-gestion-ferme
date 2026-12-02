@@ -7,6 +7,7 @@ import { SaleForm } from '@/components/forms/SaleForm'
 import { TransactionForm } from '@/components/forms/TransactionForm'
 import { Kpi } from '@/components/kpi'
 import { PageHeader } from '@/components/page'
+import { ProfitabilityTable } from '@/components/profitability'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
@@ -40,6 +41,7 @@ export default function FinancePage() {
   const { data: summary, isLoading: loadingSummary } = useFinanceSummary({ date__gte: since })
   const { data = [], isLoading } = useTransactions({ date__gte: since })
   const [selling, setSelling] = useState(false)
+  const [view, setView] = useState<'lots' | 'operations'>('lots')
   useCreateParam(
     useCallback((v: string) => {
       if (v === 'vente') return setSelling(true)
@@ -97,6 +99,15 @@ export default function FinancePage() {
           ) : <p className="px-5 py-10 text-center text-sm text-muted">Aucune dépense sur la période.</p>}
         </Card>
       </div>
+      <Segmented
+        className="mb-4"
+        value={view}
+        onChange={setView}
+        options={[{ value: 'lots', label: 'Rentabilité par lot' }, { value: 'operations', label: 'Opérations' }]}
+      />
+      {view === 'lots' ? (
+        <ProfitabilityTable />
+      ) : (
       <Card className="overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center">
           <Segmented value={kind} onChange={setKind} options={[{ value: 'all', label: 'Toutes' }, { value: 'income', label: 'Recettes' }, { value: 'expense', label: 'Dépenses' }]} />
@@ -139,6 +150,7 @@ export default function FinancePage() {
           </Table>
         )}
       </Card>
+      )}
       <TransactionForm open={open} onOpenChange={setOpen} tx={edit} />
       <SaleForm open={selling} onOpenChange={setSelling} />
     </>

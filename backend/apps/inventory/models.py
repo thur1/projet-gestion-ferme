@@ -100,3 +100,9 @@ class StockMovement(TrackedModel):
         if self.unit_cost is None:
             return None
         return abs(self.delta) * self.unit_cost
+
+
+# Sorties de stock enregistrées sans prix : leur coût n'est pas imputé aux lots.
+UNPRICED_OUT = models.Q(kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS]) & (
+    models.Q(unit_cost__isnull=True) | models.Q(unit_cost=0)
+)

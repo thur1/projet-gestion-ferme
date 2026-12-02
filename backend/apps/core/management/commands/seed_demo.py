@@ -16,6 +16,7 @@ from apps.finance.models import Transaction
 from apps.inventory import services as stock
 from apps.inventory.models import StockItem, StockMovement
 from apps.livestock.models import Batch, DailyLog, HealthEvent, ReproductionEvent, Species
+from apps.staff.models import Employee
 
 User = get_user_model()
 # Conversion des prix de référence (exprimés en euros) ; XOF / XAF : parité fixe 1 € = 655,957 F CFA.
@@ -310,9 +311,29 @@ class Command(BaseCommand):
         ReproductionEvent.objects.create(batch=cows, date=self.day(280), kind="insemination", female_id="FR5612345690",
                                          male_id="IA — Taureau Sakeur")
 
+        # Personnel : paye répartie sur les lots suivis (ou charges de la ferme)
+        staff = [
+            ("Yanis", "Robert", "Ouvrier avicole", 1650, [broiler, layers]),
+            ("Lucie", "Le Gall", "Porchère", 1700, [pigs, sows]),
+            ("Marc", "Tanguy", "Vacher", 1750, [cows]),
+            ("Camille", "Martin", "Gérante", 2400, []),
+        ]
+        months = ["septembre", "octobre", "novembre"]
+        for first, last, position, rate, lots in staff:
+            emp = Employee.objects.create(farm=farm, first_name=first, last_name=last, position=position,
+                                          pay_rate=self.money(rate), start_date=self.day(400))
+            emp.batches.set(lots)
+            for m, month in enumerate(months):
+                targets = lots or [None]
+                for lot in targets:
+                    Transaction.objects.create(
+                        farm=farm, batch=lot, date=self.day(62 - m * 30), kind="expense", category="labor",
+                        amount=self.money(rate / len(targets)), employee=emp, counterparty=str(emp),
+                        label=f"Salaire {emp} — {month} 2026", created_by=self.user,
+                    )
+
         # Charges de structure
         for m in range(0, 3):
-            self.tx(farm, 2 + m * 30, "expense", "labor", "Salaires et charges", 5200, None, "Personnel")
             self.tx(farm, 8 + m * 30, "expense", "energy", "Électricité et eau", 1480, None, "EDF / Eau du Morbihan")
         self.tx(farm, 33, "expense", "equipment", "Réparation chaîne d'alimentation", 860, None, "Agri Services")
         self.tx(farm, 20, "expense", "health", "Honoraires vétérinaires", 420, None, "Clinique vétérinaire du Blavet")

@@ -17,6 +17,7 @@ const Health = lazy(() => import('./pages/Health'))
 const Reproduction = lazy(() => import('./pages/Reproduction'))
 const Stock = lazy(() => import('./pages/Stock'))
 const Finance = lazy(() => import('./pages/Finance'))
+const Staff = lazy(() => import('./pages/Staff'))
 const Activity = lazy(() => import('./pages/Activity'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 const NotFound = lazy(() => import('./pages/NotFound'))
@@ -77,6 +78,7 @@ export default function App() {
           ['/reproduction', Reproduction],
           ['/stocks', Stock],
           ['/finances', Finance],
+          ['/personnel', Staff],
           ['/activite', Activity],
           ['/parametres', SettingsPage],
           ['*', NotFound],

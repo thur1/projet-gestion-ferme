@@ -19,6 +19,7 @@ import {
   Settings,
   Stethoscope,
   Sun,
+  Users,
   Wallet,
   X,
   type LucideIcon,
@@ -72,6 +73,7 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     items: [
       { to: '/stocks', label: 'Stocks', icon: Package },
       { to: '/finances', label: 'Finances', icon: Wallet },
+      { to: '/personnel', label: 'Personnel', icon: Users },
     ],
   },
   {

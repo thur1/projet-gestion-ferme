@@ -19,6 +19,7 @@ import {
   Sun,
   Wallet,
   Warehouse,
+  Users,
   type LucideIcon,
 } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -42,7 +43,8 @@ const PAGES: { to: string; label: string; icon: LucideIcon; keywords?: string }[
   { to: '/sante', label: 'Santé', icon: Stethoscope, keywords: 'vaccin traitement registre sanitaire' },
   { to: '/reproduction', label: 'Reproduction', icon: Baby, keywords: 'insémination mise bas' },
   { to: '/stocks', label: 'Stocks', icon: Package, keywords: 'aliment médicament inventaire' },
-  { to: '/finances', label: 'Finances', icon: Wallet, keywords: 'dépense recette marge' },
+  { to: '/finances', label: 'Finances', icon: Wallet, keywords: 'dépense recette marge rentabilité' },
+  { to: '/personnel', label: 'Personnel', icon: Users, keywords: 'salariés employés paye salaire' },
   { to: '/activite', label: 'Journal d’activité', icon: History, keywords: 'audit historique' },
   { to: '/parametres', label: 'Paramètres', icon: Settings, keywords: 'profil membres équipe' },
 ]

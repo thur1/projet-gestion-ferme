@@ -15,8 +15,8 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
   const save = useSave<Record<string, unknown>>('stock-items', { id: item?.id, invalidate: ['stock-movements'], success: item ? 'Article mis à jour' : 'Article créé' })
   const { register, handleSubmit, setError, watch, formState: { errors, isSubmitting } } = useForm({
     values: item
-      ? { name: item.name, category: item.category, unit: item.unit, target_category: item.target_category, reorder_level: item.reorder_level, supplier: item.supplier, notes: item.notes, is_active: item.is_active, initial_quantity: '', initial_unit_cost: '' }
-      : { name: '', category: 'feed', unit: 'kg', target_category: '', reorder_level: '0', supplier: '', notes: '', is_active: true, initial_quantity: '', initial_unit_cost: '' },
+      ? { set_unit_cost: Number(item.avg_unit_cost) ? item.avg_unit_cost : '', name: item.name, category: item.category, unit: item.unit, target_category: item.target_category, reorder_level: item.reorder_level, supplier: item.supplier, notes: item.notes, is_active: item.is_active, initial_quantity: '', initial_unit_cost: '' }
+      : { set_unit_cost: '', name: '', category: 'feed', unit: 'kg', target_category: '', reorder_level: '0', supplier: '', notes: '', is_active: true, initial_quantity: '', initial_unit_cost: '' },
   })
   const isFeed = ['feed', 'supplement'].includes(watch('category'))
   const submit = handleSubmit(async (v) => {
@@ -26,6 +26,8 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
         delete body.initial_quantity
         delete body.initial_unit_cost
       }
+      // Prix de référence : seulement s'il a changé (revalorise les sorties enregistrées sans prix)
+      if (!item || v.set_unit_cost === '' || Number(v.set_unit_cost) === Number(item.avg_unit_cost)) delete body.set_unit_cost
       await save.mutateAsync(body)
       onOpenChange(false)
     } catch (e) {
@@ -81,10 +83,23 @@ export function StockItemForm({ open, onOpenChange, item }: { open: boolean; onO
             <Field label="Quantité actuellement en stock" error={errors.initial_quantity?.message} hint="Inventaire de départ ; les livraisons suivantes passent par « Mouvement ».">
               <Input type="number" min={0} step="0.001" {...register('initial_quantity')} />
             </Field>
-            <Field label={`Coût unitaire (${currencySymbol(currency)})`} error={errors.initial_unit_cost?.message}>
+            <Field label={`Prix d’achat unitaire (${currencySymbol(currency)})`} error={errors.initial_unit_cost?.message} hint="Indispensable pour chiffrer le coût de l’aliment dans chaque lot.">
               <Input type="number" min={0} step="0.0001" {...register('initial_unit_cost')} />
             </Field>
           </>
+        )}
+        {item && (
+          <Field
+            label={`Prix unitaire de référence (${currencySymbol(currency)} / ${item.unit})`}
+            className="sm:col-span-2"
+            hint={
+              item.unpriced_outflows > 0
+                ? `${num(item.unpriced_outflows, 2)} ${item.unit} ont été consommés sans prix : ils seront valorisés à ce prix et imputés aux lots.`
+                : 'Coût moyen pondéré, mis à jour automatiquement à chaque livraison avec prix.'
+            }
+          >
+            <Input type="number" min={0} step="0.0001" inputMode="decimal" {...register('set_unit_cost')} />
+          </Field>
         )}
         <Field label="Notes" className="sm:col-span-2">
           <Textarea rows={2} {...register('notes')} />

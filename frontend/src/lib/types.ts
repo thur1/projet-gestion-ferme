@@ -203,6 +203,7 @@ export interface StockItem {
   supplier: string
   notes: string
   is_active: boolean
+  unpriced_outflows: number
 }
 
 export interface StockMovement {
@@ -239,6 +240,8 @@ export interface Transaction {
   amount: string
   quantity: string | null
   animals_out: number | null
+  employee: UUID | null
+  employee_name: string | null
   counterparty: string
   reference: string
   notes: string
@@ -289,6 +292,8 @@ export interface BatchPerformance {
   income: number
   expense: number
   consumption_cost: number
+  costs: { key: 'animals' | 'feed' | 'health' | 'labor' | 'other'; label: string; amount: number }[]
+  unpriced: { item: string; quantity: number; unit: string }[]
   margin: number
   margin_per_head: number
   unit_cost: { label: string; value: number } | null
@@ -358,4 +363,32 @@ export interface AuditEntry {
   farm: UUID | null
   farm_name: string | null
   changes: Record<string, unknown>
+}
+
+export interface Employee {
+  id: UUID
+  farm: UUID
+  first_name: string
+  last_name: string
+  full_name: string
+  position: string
+  phone: string
+  pay_basis: 'monthly' | 'daily'
+  pay_basis_label: string
+  pay_rate: string
+  start_date: string | null
+  is_active: boolean
+  batches: UUID[]
+  batch_codes: string[]
+  notes: string
+  total_paid: string | null
+  last_paid: string | null
+}
+
+export type Profitability = BatchPerformance & {
+  species_name: string
+  species_category: SpeciesCategory
+  status: 'active' | 'closed'
+  name: string
+  start_date: string
 }

@@ -62,3 +62,19 @@ def sync_consumption(*, source, field: str, item, quantity, date, batch, reason:
             item=item, kind=StockMovement.Kind.OUT, quantity=quantity, date=date, user=user,
             batch=batch, reason=reason, **{field: source},
         )
+
+
+@transaction.atomic
+def set_unit_cost(item: StockItem, unit_cost, user=None) -> int:
+    """Fixe le coût unitaire d'un article et valorise les sorties passées enregistrées sans prix.
+
+    Utile quand un stock a été saisi sans prix d'achat : la consommation des lots devient chiffrée.
+    Retourne le nombre de mouvements revalorisés.
+    """
+    from .models import UNPRICED_OUT
+
+    unit_cost = Decimal(unit_cost).quantize(Decimal("0.0001"))
+    item = StockItem.objects.select_for_update().get(pk=item.pk)
+    item.avg_unit_cost = unit_cost
+    item.save(update_fields=["avg_unit_cost", "updated_at"])
+    return item.movements.filter(UNPRICED_OUT).update(unit_cost=unit_cost)

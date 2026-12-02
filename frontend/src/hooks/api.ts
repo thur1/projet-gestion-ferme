@@ -11,11 +11,13 @@ import type {
   Building,
   DailyLog,
   Dashboard,
+  Employee,
   FinanceSummary,
   HealthEvent,
   Member,
   Organization,
   Paginated,
+  Profitability,
   ReproductionEvent,
   Species,
   StockItem,
@@ -44,6 +46,16 @@ export const useReproEvents = (params?: Params) => useFarmList<ReproductionEvent
 export const useStockItems = (params?: Params) => useFarmList<StockItem>('stock-items', params)
 export const useStockMovements = (params?: Params) => useFarmList<StockMovement>('stock-movements', params)
 export const useTransactions = (params?: Params) => useFarmList<Transaction>('transactions', params)
+export const useEmployees = (params?: Params) => useFarmList<Employee>('employees', params)
+
+export function useProfitability() {
+  const { farmId } = useFarm()
+  return useQuery({
+    queryKey: ['performance', 'profitability', farmId],
+    queryFn: () => api.get<Profitability[]>('analytics/profitability/', { farm: farmId }),
+    enabled: !!farmId,
+  })
+}
 
 export function useSpecies() {
   return useQuery({

@@ -1,8 +1,9 @@
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.livestock.serializers import ensure_same_farm
 
-from .models import StockItem, StockMovement
+from .models import UNPRICED_OUT, StockItem, StockMovement
 
 
 class StockItemSerializer(serializers.ModelSerializer):
@@ -15,13 +16,25 @@ class StockItemSerializer(serializers.ModelSerializer):
     initial_unit_cost = serializers.DecimalField(
         max_digits=12, decimal_places=4, write_only=True, required=False, min_value=0
     )
+    set_unit_cost = serializers.DecimalField(
+        max_digits=12, decimal_places=4, write_only=True, required=False, min_value=0,
+        help_text="Fixe le coût unitaire et valorise les sorties passées enregistrées sans prix.",
+    )
+    unpriced_outflows = serializers.SerializerMethodField()
 
     class Meta:
         model = StockItem
         fields = ["id", "farm", "name", "category", "category_label", "unit", "target_category", "quantity",
                   "reorder_level", "avg_unit_cost", "stock_value", "is_low", "supplier", "notes", "is_active",
-                  "initial_quantity", "initial_unit_cost", "created_at"]
+                  "initial_quantity", "initial_unit_cost", "set_unit_cost", "unpriced_outflows", "created_at"]
         read_only_fields = ["quantity", "avg_unit_cost"]
+
+    def get_unpriced_outflows(self, obj) -> float:
+        """Quantité sortie du stock sans prix connu (coût non imputé aux lots)."""
+        total = getattr(obj, "unpriced_total", None)
+        if total is None:
+            total = obj.movements.filter(UNPRICED_OUT).aggregate(t=Sum("delta"))["t"]
+        return float(abs(total or 0))
 
     def validate(self, attrs):
         farm = attrs.get("farm") or getattr(self.instance, "farm", None)

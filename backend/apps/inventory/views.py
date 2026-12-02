@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q, Sum
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
@@ -33,6 +34,7 @@ class StockItemViewSet(FarmScopedViewSet):
     def perform_create(self, serializer):
         initial_qty = serializer.validated_data.pop("initial_quantity", None)
         initial_cost = serializer.validated_data.pop("initial_unit_cost", None)
+        serializer.validated_data.pop("set_unit_cost", None)
         with transaction.atomic():
             super().perform_create(serializer)
             if initial_qty:
@@ -43,10 +45,22 @@ class StockItemViewSet(FarmScopedViewSet):
                 )
                 serializer.instance.refresh_from_db()
 
+    def get_queryset(self):
+        unpriced = Sum("movements__delta", filter=Q(
+            movements__kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS]
+        ) & (Q(movements__unit_cost__isnull=True) | Q(movements__unit_cost=0)))
+        return super().get_queryset().annotate(unpriced_total=unpriced)
+
     def perform_update(self, serializer):
         serializer.validated_data.pop("initial_quantity", None)
         serializer.validated_data.pop("initial_unit_cost", None)
-        super().perform_update(serializer)
+        unit_cost = serializer.validated_data.pop("set_unit_cost", None)
+        with transaction.atomic():
+            super().perform_update(serializer)
+            if unit_cost is not None:
+                services.set_unit_cost(serializer.instance, unit_cost, user=self.request.user)
+                serializer.instance.refresh_from_db()
+                serializer.instance.unpriced_total = None  # recalculé après revalorisation
 
 
 class StockMovementViewSet(FarmScopedViewSet):

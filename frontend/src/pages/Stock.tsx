@@ -67,6 +67,19 @@ function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustme
                     <p className="text-xs text-muted">
                       {[i.target_category && `Pour : ${SPECIES_META[i.target_category].label.toLowerCase()}`, i.supplier].filter(Boolean).join(' · ')}
                     </p>
+                    {(Number(i.avg_unit_cost) === 0 || i.unpriced_outflows > 0) && (
+                      <button
+                        onClick={() => { setEdit(i); setOpen(true) }}
+                        disabled={!can('manager')}
+                        className="mt-1 inline-flex items-center gap-1 text-left text-xs font-medium text-warning hover:underline"
+                      >
+                        <TriangleAlert className="size-3.5 shrink-0" />
+                        {i.unpriced_outflows > 0
+                          ? `${num(i.unpriced_outflows, 2)} ${i.unit} consommés sans prix : coût absent des lots`
+                          : 'Prix d’achat inconnu'}
+                        {can('manager') && ' · renseigner'}
+                      </button>
+                    )}
                   </Td>
                   <Td className="text-muted">{i.category_label}</Td>
                   <Td align="right" className="font-semibold">

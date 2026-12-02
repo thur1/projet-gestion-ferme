@@ -15,7 +15,7 @@ import {
   YAxis,
   type TooltipContentProps,
 } from 'recharts'
-import { date, num } from '@/lib/format'
+import { compact, date, num } from '@/lib/format'
 
 export const CHART_COLORS = [1, 2, 3, 4, 5].map((i) => `hsl(var(--chart-${i}))`)
 
@@ -134,7 +134,7 @@ export function MonthlyBars({ data, currency }: { data: { month: string; income:
       <BarChart data={data} margin={{ top: 8, right: 8, left: -4, bottom: 0 }} barGap={4}>
         <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 3" />
         <XAxis dataKey="month" tickFormatter={(v) => date(`${v}-01`, 'MMM yy')} {...axis} dy={6} />
-        <YAxis {...axis} width={56} tickFormatter={(v) => num(v / 1000, 0) + ' k'} />
+        <YAxis {...axis} width={56} tickFormatter={(v) => compact(v)} />
         <Tooltip
           cursor={{ fill: 'hsl(var(--fg) / 0.04)' }}
           content={<ChartTooltip series={series} xFormat={(v) => date(`${v}-01`, 'MMMM yyyy')} />}

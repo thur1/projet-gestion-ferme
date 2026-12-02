@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ShieldAlert } from 'lucide-react'
+import { Lightbulb, ShieldAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Field, Input, Select } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { useFarm } from '@/context/farm'
-import { useBatches, useFarmList } from '@/hooks/api'
+import { useBatchPerformance, useBatches, useFarmList } from '@/hooks/api'
 import { api, ApiError } from '@/lib/api'
 import { currencySymbol, date as fmtDate, isoToday, money, num } from '@/lib/format'
 import type { Batch, HealthEvent } from '@/lib/types'
@@ -77,6 +77,46 @@ export function SaleForm({
       : kind === 'animals' && pricing === 'kg'
         ? qty * Number(weight || 0) * price
         : qty * price
+
+  // --- Prix conseillé : coûts non encore couverts par les ventes, + marge cible ---
+  const { data: perf } = useBatchPerformance(batch?.id)
+  const [margin, setMarginState] = useState(() => {
+    try {
+      return Number(localStorage.getItem('agritrack.margin') ?? 20)
+    } catch {
+      return 20
+    }
+  })
+  const setMargin = (m: number) => {
+    setMarginState(m)
+    try {
+      localStorage.setItem('agritrack.margin', String(m))
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+  const toRecover = perf ? Math.max(perf.expense - perf.income, 0) : 0
+  const breakeven = (() => {
+    if (!perf || !batch) return null
+    if (kind === 'animals' && batch.current_count > 0) {
+      const perHead = toRecover / batch.current_count
+      if (pricing === 'kg') return Number(weight) > 0 ? perHead / Number(weight) : null
+      if (pricing === 'total') return perHead * qty
+      return perHead
+    }
+    if ((kind === 'eggs' || kind === 'milk') && perf.unit_cost?.value) {
+      return kind === 'eggs' && trays ? perf.unit_cost.value * TRAY : perf.unit_cost.value
+    }
+    return null
+  })()
+  const suggested = breakeven !== null ? breakeven * (1 + margin / 100) : null
+  const applySuggestion = () => {
+    if (suggested === null) return
+    const digits = suggested >= 100 ? 0 : 2
+    if (pricing === 'total' && kind === 'animals') setTotal(suggested.toFixed(2))
+    else setUnitPrice(suggested.toFixed(digits))
+  }
+  const per = kind === 'animals' ? (pricing === 'kg' ? '/ kg vif' : pricing === 'total' ? 'au total' : '/ tête') : kind === 'eggs' ? (trays ? '/ plateau' : '/ œuf') : '/ L'
 
   const unitLabel = kind === 'animals' ? 'têtes' : kind === 'eggs' ? (trays ? 'plateaux' : 'œufs') : kind === 'milk' ? 'L' : 'unités'
   const priceLabel =
@@ -193,6 +233,38 @@ export function SaleForm({
           <Field label={`${priceLabel} (${currencySymbol(currency)})`} error={errors.amount} required>
             <Input type="number" min={0} step="0.01" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />
           </Field>
+        )}
+
+        {suggested !== null && kind !== 'other' && (
+          <div className="space-y-2 rounded-xl border border-accent/30 bg-accent-soft/60 px-4 py-3 text-[13px] sm:col-span-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="flex items-center gap-1.5 font-semibold text-fg"><Lightbulb className="size-4 text-accent" /> Prix conseillé</p>
+              <label className="ml-auto flex items-center gap-2 text-muted">
+                Marge visée
+                <Input type="number" min={0} max={500} value={margin} onChange={(e) => setMargin(Number(e.target.value))} className="h-8 w-20" suffix="%" />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="text-muted">
+                <p>
+                  Prix d’équilibre : <strong className="text-fg tabular">{money(breakeven, currency, breakeven! >= 100 ? 0 : 2)}</strong> {per}
+                </p>
+                <p className="text-xs">
+                  {kind === 'animals'
+                    ? `Coûts restant à couvrir : ${money(toRecover, currency)} pour ${num(batch?.current_count)} animaux présents.`
+                    : `Coût de revient moyen du lot (${perf?.unit_cost?.label.toLowerCase()}).`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-semibold tabular text-fg">{money(suggested, currency, suggested >= 100 ? 0 : 2)}</span>
+                <span className="text-xs text-muted">{per}</span>
+                <Button size="sm" variant="secondary" onClick={applySuggestion}>Appliquer</Button>
+              </div>
+            </div>
+            {perf && perf.unpriced.length > 0 && (
+              <p className="text-xs text-warning">Attention : des consommations sans prix ne sont pas comptées, le prix conseillé est sous-estimé.</p>
+            )}
+          </div>
         )}
 
         <div className="flex items-center justify-between rounded-xl bg-primary-soft px-4 py-3 sm:col-span-2">

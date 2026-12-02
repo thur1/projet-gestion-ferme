@@ -38,23 +38,55 @@ def batch_finance(batches) -> dict:
         .annotate(income=Sum("amount", filter=Q(kind=Transaction.Kind.INCOME)),
                   expense=Sum("amount", filter=Q(kind=Transaction.Kind.EXPENSE)))
     )
-    result = {row["batch"]: {**row, "sales": []} for row in rows}
+    result = {row["batch"]: {**row, "sales": [], "by_category": {}} for row in rows}
+    for batch_id, category, total in (
+        Transaction.objects.filter(batch__in=batches, kind=Transaction.Kind.EXPENSE)
+        .values("batch", "category").annotate(total=Sum("amount")).values_list("batch", "category", "total")
+    ):
+        result[batch_id]["by_category"][category] = total
     # Ventes d'animaux (date, têtes) : elles réduisent l'effectif présent à partir de leur date.
     for batch_id, day, heads in Transaction.objects.filter(
         batch__in=batches, animals_out__isnull=False
     ).values_list("batch", "date", "animals_out"):
-        result.setdefault(batch_id, {"income": None, "expense": None, "sales": []})["sales"].append((day, heads))
+        result.setdefault(batch_id, {"income": None, "expense": None, "sales": [], "by_category": {}})[
+            "sales"].append((day, heads))
     return result
 
 
+# Familles de coûts d'un lot (comptabilité analytique)
+COST_FAMILIES = [
+    ("animals", "Achat des animaux"),
+    ("feed", "Alimentation"),
+    ("health", "Santé (soins, vaccins)"),
+    ("labor", "Main-d'œuvre"),
+    ("other", "Autres charges"),
+]
+TX_FAMILY = {"animals": "animals", "feed": "feed", "health": "health", "labor": "labor"}
+STOCK_FAMILY = {"feed": "feed", "supplement": "feed", "medicine": "health", "vaccine": "health"}
+
+
+def empty_consumption() -> dict:
+    return {"total": Decimal(0), "by_family": defaultdict(lambda: Decimal(0)), "unpriced": {}}
+
+
 def batch_consumption(batches) -> dict:
-    """Coût des sorties de stock imputées à chaque lot (valorisées au coût moyen)."""
-    totals: dict = defaultdict(lambda: Decimal(0))
-    for batch_id, delta, cost in StockMovement.objects.filter(
+    """Sorties de stock imputées à chaque lot, valorisées au coût moyen, par famille de coût.
+
+    `unpriced` recense les sorties d'articles sans prix d'achat connu : leur coût n'est pas compté.
+    """
+    result: dict = defaultdict(empty_consumption)
+    for batch_id, delta, cost, category, name, unit in StockMovement.objects.filter(
         batch__in=batches, kind__in=[StockMovement.Kind.OUT, StockMovement.Kind.LOSS]
-    ).values_list("batch", "delta", "unit_cost"):
-        totals[batch_id] += abs(delta) * (cost or 0)
-    return totals
+    ).values_list("batch", "delta", "unit_cost", "item__category", "item__name", "item__unit"):
+        entry = result[batch_id]
+        if not cost:
+            key = (name, unit)
+            entry["unpriced"][key] = entry["unpriced"].get(key, Decimal(0)) + abs(delta)
+            continue
+        amount = abs(delta) * cost
+        entry["total"] += amount
+        entry["by_family"][STOCK_FAMILY.get(category, "other")] += amount
+    return result
 
 
 def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=None, consumption=None) -> dict:
@@ -127,8 +159,13 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
 
     # Économie
     if consumption is None:
-        consumption = batch_consumption([batch]).get(batch.pk, Decimal(0))
-    consumption_cost = consumption
+        consumption = batch_consumption([batch]).get(batch.pk) or empty_consumption()
+    consumption_cost = consumption["total"]
+    families = defaultdict(lambda: Decimal(0))
+    for category, amount in tx.get("by_category", {}).items():
+        families[TX_FAMILY.get(category, "other")] += amount
+    for family, amount in consumption["by_family"].items():
+        families[family] += amount
     income = tx.get("income") or Decimal(0)
     expense = (tx.get("expense") or Decimal(0)) + consumption_cost
     margin = income - expense
@@ -169,6 +206,11 @@ def batch_performance(batch: Batch, *, with_series: bool = True, logs=None, tx=N
         "income": _f(income),
         "expense": _f(expense),
         "consumption_cost": _f(consumption_cost),
+        "costs": [{"key": key, "label": label, "amount": _f(families[key])} for key, label in COST_FAMILIES],
+        "unpriced": [
+            {"item": name, "quantity": _f(qty, 3), "unit": unit}
+            for (name, unit), qty in consumption["unpriced"].items()
+        ],
         "margin": _f(margin),
         "margin_per_head": _f(margin / batch.initial_count),
         "unit_cost": unit_cost,
@@ -258,7 +300,7 @@ def farm_dashboard(farm: Farm, days: int = 30) -> dict:
     batches = []
     for b in active:
         perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance.get(b.pk, {}),
-                                 consumption=consumption.get(b.pk, Decimal(0)))
+                                 consumption=consumption.get(b.pk) or empty_consumption())
         perf.update({
             "species_name": b.species.name, "species_category": b.species.category,
             "building_name": b.building.name if b.building_id else None,
@@ -391,3 +433,21 @@ def farm_agenda(farm: Farm, days: int = 60) -> list[dict]:
         items.append({"date": b.target_end_date.isoformat(), "type": "batch_end", "title": "Sortie prévue",
                       "subtitle": b.name or b.code, "batch": b.code, "overdue": b.target_end_date < today})
     return sorted(items, key=lambda i: i["date"])
+
+
+def farm_profitability(farm: Farm, include_closed: bool = True) -> list[dict]:
+    """Compte de résultat analytique de chaque lot de la ferme (requêtes groupées)."""
+    qs = Batch.objects.filter(farm=farm).select_related("species", "building").prefetch_related("logs")
+    if not include_closed:
+        qs = qs.filter(status=Batch.Status.ACTIVE)
+    batches = list(qs.order_by("-start_date"))
+    finance = batch_finance(batches)
+    consumption = batch_consumption(batches)
+    rows = []
+    for b in batches:
+        perf = batch_performance(b, with_series=False, logs=list(b.logs.all()), tx=finance.get(b.pk, {}),
+                                 consumption=consumption.get(b.pk) or empty_consumption())
+        perf.update({"species_name": b.species.name, "species_category": b.species.category, "status": b.status,
+                     "name": b.name, "start_date": b.start_date.isoformat()})
+        rows.append(perf)
+    return rows

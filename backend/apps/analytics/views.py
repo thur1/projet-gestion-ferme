@@ -36,6 +36,12 @@ class DashboardView(APIView):
         return Response(services.farm_dashboard(farm, days))
 
 
+class ProfitabilityView(APIView):
+    def get(self, request):
+        include_closed = request.query_params.get("status") != "active"
+        return Response(services.farm_profitability(_farm(request), include_closed))
+
+
 class AlertsView(APIView):
     def get(self, request):
         return Response(services.farm_alerts(_farm(request)))
