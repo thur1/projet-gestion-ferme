@@ -5,31 +5,21 @@
     "useDefineForClassFields": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
-    "types": ["vite/client"],
     "skipLibCheck": true,
-
-    /* Bundler mode */
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
-
-    /* Linting */
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true
+    "noUncheckedSideEffectImports": true,
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/*"] },
+    "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom"]
   },
-  "include": ["src"],
-  "exclude": [
-    "src/shared/**/*",
-    "src/pages/DashboardHome.tsx",
-    "src/pages/StockManagement.tsx",
-    "src/pages/ProjectsList.tsx",
-    "src/pages/ProjectCreate.tsx"
-  ]
+  "include": ["src"]
 }

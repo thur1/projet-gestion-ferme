@@ -1,21 +1,32 @@
-import { cn } from '../../lib/utils'
+import type { HTMLAttributes, ReactNode } from 'react'
+import { cn } from '@/lib/cn'
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('card-surface rounded-xl border border-neutral-200 bg-white shadow-soft', className)} {...props} />
+export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('rounded-2xl border border-border bg-surface shadow-card', className)} {...props} />
 }
 
-export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-5 pb-3', className)} {...props} />
+export function CardHeader({
+  title,
+  description,
+  action,
+  className,
+}: {
+  title: ReactNode
+  description?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 pb-1 pt-5', className)}>
+      <div className="min-w-0">
+        <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
+        {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+      </div>
+      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+    </div>
+  )
 }
 
-export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-lg font-semibold text-neutral-900', className)} {...props} />
-}
-
-export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-sm text-neutral-600', className)} {...props} />
-}
-
-export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-5 pt-0', className)} {...props} />
+export function CardBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('p-5', className)} {...props} />
 }

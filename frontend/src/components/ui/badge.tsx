@@ -1,28 +1,30 @@
-import { cn } from '../../lib/utils'
+import type { HTMLAttributes } from 'react'
+import { cn } from '@/lib/cn'
 
-const variants = {
-  default: 'bg-neutral-100 text-neutral-700 ring-1 ring-neutral-200',
-  success: 'bg-green-50 text-green-700 ring-1 ring-green-200',
-  warning: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
-  danger: 'bg-red-50 text-red-700 ring-1 ring-red-200',
-  info: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+const tones = {
+  neutral: 'bg-fg/[0.06] text-muted',
+  primary: 'bg-primary-soft text-primary',
+  success: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-info-soft text-info',
+  accent: 'bg-accent-soft text-accent',
 }
 
-type Variant = keyof typeof variants
+export type Tone = keyof typeof tones
 
-interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
-  variant?: Variant
-}
-
-export function Badge({ className, variant = 'default', ...props }: BadgeProps) {
+export function Badge({ tone = 'neutral', dot, className, children, ...props }: HTMLAttributes<HTMLSpanElement> & { tone?: Tone; dot?: boolean }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold',
-        variants[variant],
-        className
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium',
+        tones[tone],
+        className,
       )}
       {...props}
-    />
+    >
+      {dot && <span className="size-1.5 rounded-full bg-current" />}
+      {children}
+    </span>
   )
 }

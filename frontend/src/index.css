@@ -1,44 +1,137 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap');
+@import '@fontsource-variable/inter';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --bg-page: #f7f7f8;
-  --bg-surface: #ffffff;
-  --text-primary: #101828;
-  --text-secondary: #475467;
-  --border-subtle: #e4e7ec;
-  --brand: #3a9f74;
-  --brand-strong: #2b7f5c;
-  color-scheme: light;
+@layer base {
+  :root {
+    --bg: 60 14% 96%;
+    --surface: 0 0% 100%;
+    --surface-2: 60 10% 97.5%;
+    --border: 75 9% 89%;
+    --fg: 150 20% 9%;
+    --muted: 150 6% 38%;
+    --subtle: 150 5% 56%;
+    --primary: 152 58% 28%;
+    --primary-fg: 0 0% 100%;
+    --primary-soft: 145 45% 93%;
+    --accent: 38 80% 48%;
+    --accent-soft: 42 90% 93%;
+    --success: 152 58% 32%;
+    --success-soft: 145 45% 93%;
+    --warning: 32 92% 44%;
+    --warning-soft: 40 95% 92%;
+    --danger: 2 70% 50%;
+    --danger-soft: 4 85% 95%;
+    --info: 212 75% 46%;
+    --info-soft: 212 90% 95%;
+    --sidebar: 152 45% 11%;
+    --sidebar-fg: 140 15% 94%;
+    --sidebar-muted: 145 12% 62%;
+    --sidebar-active: 152 40% 18%;
+    --chart-1: 152 58% 32%;
+    --chart-2: 38 80% 48%;
+    --chart-3: 212 75% 50%;
+    --chart-4: 2 70% 52%;
+    --chart-5: 270 45% 55%;
+    color-scheme: light;
+  }
+
+  .dark {
+    --bg: 150 14% 6%;
+    --surface: 150 12% 9%;
+    --surface-2: 150 10% 11%;
+    --border: 150 8% 17%;
+    --fg: 140 12% 93%;
+    --muted: 145 7% 64%;
+    --subtle: 145 6% 46%;
+    --primary: 150 50% 46%;
+    --primary-fg: 150 40% 8%;
+    --primary-soft: 150 35% 15%;
+    --accent: 40 85% 58%;
+    --accent-soft: 38 50% 15%;
+    --success: 150 50% 48%;
+    --success-soft: 150 35% 14%;
+    --warning: 36 90% 58%;
+    --warning-soft: 36 50% 14%;
+    --danger: 2 75% 62%;
+    --danger-soft: 2 45% 15%;
+    --info: 212 85% 64%;
+    --info-soft: 212 45% 16%;
+    --sidebar: 150 16% 7%;
+    --sidebar-fg: 140 12% 92%;
+    --sidebar-muted: 145 7% 56%;
+    --sidebar-active: 150 18% 13%;
+    --chart-1: 150 50% 50%;
+    --chart-2: 40 85% 58%;
+    --chart-3: 212 85% 64%;
+    --chart-4: 2 75% 62%;
+    --chart-5: 270 55% 68%;
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-bg font-sans text-[14px] text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  ::selection {
+    @apply bg-primary/20;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
 }
 
-* {
-  font-family: 'Manrope', system-ui, -apple-system, sans-serif;
-  font-feature-settings: 'tnum' 1, 'lnum' 1;
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-bg;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--bg-page);
-  color: var(--text-primary);
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.app-shell {
-  min-height: 100vh;
-  background: linear-gradient(180deg, #f9fbfa 0%, #f6f7fb 60%, #f5f6f8 100%);
-}
-
-.card-surface {
-  @apply bg-white border border-neutral-200 rounded-xl shadow-soft;
+/* Tableaux → cartes sur mobile */
+@media (max-width: 767px) {
+  .responsive-table thead {
+    @apply sr-only;
+  }
+  .responsive-table,
+  .responsive-table tbody {
+    display: block;
+  }
+  .responsive-table tr {
+    @apply grid grid-cols-2 gap-x-4 gap-y-2.5 border-b border-border px-4 py-3.5 last:border-0;
+  }
+  .responsive-table td {
+    @apply block whitespace-normal !border-0 !p-0 text-left text-[13.5px];
+  }
+  .responsive-table td:first-child {
+    @apply col-span-2 text-[15px] font-semibold;
+  }
+  .responsive-table td:not(:first-child)[data-label]::before {
+    content: attr(data-label);
+    @apply mb-0.5 block text-[11px] font-medium uppercase tracking-wide text-subtle;
+  }
+  .responsive-table td:empty {
+    display: none;
+  }
+  .responsive-table td:not(:first-child):not([data-label]) {
+    @apply col-span-2 -mb-1 flex justify-end;
+  }
 }

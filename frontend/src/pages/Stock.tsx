@@ -1,350 +1,204 @@
-import { useMemo, useState } from 'react'
-import { useStockItems } from '../hooks/useStockItems'
-import { useStockMovements } from '../hooks/useStockMovements'
-import { useFarms } from '../hooks/useFarms'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
-import { Badge } from '../components/ui/badge'
-import { Input } from '../components/ui/input'
-import { Button } from '../components/ui/button'
-import { useLots } from '../hooks/useLots'
+import { ArrowDownLeft, ArrowUpRight, Boxes, Package, PackagePlus, Pencil, Plus, Scale, Trash2, TriangleAlert } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { useCreateParam } from '@/hooks/theme'
+import { MovementForm, StockItemForm } from '@/components/forms/StockForms'
+import { Kpi } from '@/components/kpi'
+import { PageHeader } from '@/components/page'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Confirm } from '@/components/ui/confirm'
+import { EmptyState, Progress, Skeleton } from '@/components/ui/feedback'
+import { Input, Select } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
+import { Table, Td, Th, Tr } from '@/components/ui/table'
+import { useFarm } from '@/context/farm'
+import { useRemove, useStockItems, useStockMovements } from '@/hooks/api'
+import { cn } from '@/lib/cn'
+import { date, money, num, moneyShort } from '@/lib/format'
+import { SPECIES_META, STOCK_CATEGORIES } from '@/lib/labels'
+import type { StockItem } from '@/lib/types'
+
+function Items({ onMove }: { onMove: (id: string, kind: 'in' | 'out' | 'adjustment') => void }) {
+  const { can: canRole, currency, full, finance } = useFarm()
+  const can = (r: Parameters<typeof canRole>[0]) => canRole(r) && (r !== 'manager' || full)
+  const { data = [], isLoading } = useStockItems()
+  const [category, setCategory] = useState('')
+  const [search, setSearch] = useState('')
+  const [edit, setEdit] = useState<StockItem | undefined>()
+  const [open, setOpen] = useState(false)
+  useCreateParam(
+    useCallback((v: string) => {
+      if (v !== 'article') return false
+      setEdit(undefined)
+      setOpen(true)
+    }, []),
+  )
+  const rows = data.filter((i) => (!category || i.category === category) && (!search || i.name.toLowerCase().includes(search.toLowerCase())))
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row">
+        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="sm:w-56">
+          <option value="">Toutes catégories</option>
+          {STOCK_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </Select>
+        <Input placeholder="Rechercher un article…" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:max-w-xs" />
+        <div className="flex-1" />
+        {can('manager') && <Button variant="secondary" onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Article</Button>}
+      </div>
+      {isLoading ? <div className="p-5"><Skeleton className="h-60" /></div> : rows.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title="Aucun article en stock"
+          description="Référencez vos aliments, médicaments, vaccins et consommables, avec la quantité disponible et leur prix. Les livraisons s’ajoutent ensuite via « Mouvement », et les saisies journalières décomptent l’aliment automatiquement."
+          action={can('manager') && <Button onClick={() => { setEdit(undefined); setOpen(true) }}><Plus /> Ajouter un article</Button>}
+        />
+      ) : (
+        <Table>
+          <thead><tr><Th>Article</Th><Th>Catégorie</Th><Th align="right">En stock</Th><Th className="w-40">Niveau</Th><Th align="right">Coût moyen</Th><Th align="right">Valeur</Th><Th /></tr></thead>
+          <tbody>
+            {rows.map((i) => {
+              const q = Number(i.quantity)
+              const threshold = Number(i.reorder_level)
+              const level = threshold ? Math.min(100, (q / (threshold * 3)) * 100) : 100
+              return (
+                <Tr key={i.id} className={cn(!i.is_active && 'opacity-60')}>
+                  <Td>
+                    <p className="font-medium">{i.name}</p>
+                    <p className="text-xs text-muted">
+                      {[i.target_category && `Pour : ${SPECIES_META[i.target_category].label.toLowerCase()}`, i.supplier].filter(Boolean).join(' · ')}
+                    </p>
+                    {(Number(i.avg_unit_cost) === 0 || i.unpriced_outflows > 0) && (
+                      <button
+                        onClick={() => { setEdit(i); setOpen(true) }}
+                        disabled={!can('manager')}
+                        className="mt-1 inline-flex items-center gap-1 text-left text-xs font-medium text-warning hover:underline"
+                      >
+                        <TriangleAlert className="size-3.5 shrink-0" />
+                        {i.unpriced_outflows > 0
+                          ? `${num(i.unpriced_outflows, 2)} ${i.unit} consommés sans prix : coût absent des lots`
+                          : 'Prix d’achat inconnu'}
+                        {can('manager') && ' · renseigner'}
+                      </button>
+                    )}
+                  </Td>
+                  <Td className="text-muted">{i.category_label}</Td>
+                  <Td align="right" className="font-semibold">
+                    {num(i.quantity, 2)} <span className="font-normal text-subtle">{i.unit}</span>
+                  </Td>
+                  <Td>
+                    <div className="flex items-center gap-2">
+                      <Progress value={level} tone={i.is_low ? (q <= 0 ? 'danger' : 'warning') : 'success'} />
+                      {i.is_low && <TriangleAlert className={cn('size-4 shrink-0', q <= 0 ? 'text-danger' : 'text-warning')} />}
+                    </div>
+                  </Td>
+                  <Td align="right" className="text-muted">{finance ? money(i.avg_unit_cost, currency, 2) : '—'}</Td>
+                  <Td align="right">{finance ? money(i.stock_value, currency) : '—'}</Td>
+                  <Td align="right">
+                    <div className="flex justify-end gap-1">
+                      {can('worker') && (
+                        <>
+                          {full && <Button variant="ghost" size="icon" className="size-8" aria-label="Entrée" title="Entrée" onClick={() => onMove(i.id, 'in')}><ArrowDownLeft /></Button>}
+                          <Button variant="ghost" size="icon" className="size-8" aria-label="Sortie" title="Sortie" onClick={() => onMove(i.id, 'out')}><ArrowUpRight /></Button>
+                          {full && <Button variant="ghost" size="icon" className="size-8" aria-label="Inventaire" title="Inventaire" onClick={() => onMove(i.id, 'adjustment')}><Scale /></Button>}
+                        </>
+                      )}
+                      {can('manager') && <Button variant="ghost" size="icon" className="size-8" aria-label="Modifier" onClick={() => { setEdit(i); setOpen(true) }}><Pencil /></Button>}
+                    </div>
+                  </Td>
+                </Tr>
+              )
+            })}
+          </tbody>
+        </Table>
+      )}
+      <StockItemForm open={open} onOpenChange={setOpen} item={edit} />
+    </Card>
+  )
+}
+
+function Movements() {
+  const { can, currency } = useFarm()
+  const { data = [], isLoading } = useStockMovements()
+  const remove = useRemove('stock-movements', { invalidate: ['stock-items', 'transactions'], success: 'Mouvement annulé' })
+  const tone = { in: 'success', out: 'info', loss: 'danger', adjustment: 'neutral' } as const
+  return (
+    <Card className="overflow-hidden">
+      {isLoading ? <div className="p-5"><Skeleton className="h-60" /></div> : data.length === 0 ? (
+        <EmptyState icon={Boxes} title="Aucun mouvement" />
+      ) : (
+        <Table>
+          <thead><tr><Th>Date</Th><Th>Article</Th><Th>Type</Th><Th align="right">Variation</Th><Th align="right">Valeur</Th><Th>Lot</Th><Th>Origine</Th><Th /></tr></thead>
+          <tbody>
+            {data.map((m) => {
+              const d = Number(m.delta)
+              return (
+                <Tr key={m.id}>
+                  <Td>{date(m.date)}</Td>
+                  <Td className="font-medium">{m.item_name}</Td>
+                  <Td><Badge tone={tone[m.kind]}>{m.kind_label}</Badge></Td>
+                  <Td align="right" className={cn('font-semibold', d > 0 ? 'text-success' : d < 0 ? 'text-fg' : 'text-muted')}>
+                    {d > 0 ? '+' : ''}{num(d, 2)} <span className="font-normal text-subtle">{m.item_unit}</span>
+                  </Td>
+                  <Td align="right" className="text-muted">{m.total_cost ? money(m.total_cost, currency) : '—'}</Td>
+                  <Td>{m.batch_code ?? '—'}</Td>
+                  <Td className="max-w-[240px] truncate text-muted">
+                    {m.source === 'daily_log' ? 'Saisie journalière' : m.source === 'health_event' ? 'Soin / vaccination' : m.reason || m.reference || 'Manuel'}
+                    {m.recorded_by && <span className="text-subtle"> · {m.recorded_by}</span>}
+                  </Td>
+                  <Td align="right">
+                    {can('manager') && m.source === 'manual' && (
+                      <Confirm
+                        title="Annuler ce mouvement ?"
+                        description="Le stock sera recalculé et la dépense éventuellement associée supprimée."
+                        confirmLabel="Annuler le mouvement"
+                        onConfirm={() => remove.mutateAsync(m.id)}
+                        trigger={(o) => <Button variant="ghost" size="icon" className="size-8 hover:text-danger" aria-label="Annuler" onClick={o}><Trash2 /></Button>}
+                      />
+                    )}
+                  </Td>
+                </Tr>
+              )
+            })}
+          </tbody>
+        </Table>
+      )}
+    </Card>
+  )
+}
 
 export default function StockPage() {
-  const farms = useFarms()
-  const [selectedFarm, setSelectedFarm] = useState<string>('all')
-  const lots = useLots(selectedFarm === 'all' ? undefined : selectedFarm)
-  const { data, loading, error, createItem, creating } = useStockItems(selectedFarm === 'all' ? undefined : selectedFarm)
-  const { data: movements, create: createMovement, creating: creatingMovement } = useStockMovements(
-    selectedFarm === 'all' ? undefined : selectedFarm
+  const { can, currency, full, finance } = useFarm()
+  const { data: items = [], isLoading } = useStockItems({ is_active: true })
+  const [tab, setTab] = useState<'items' | 'movements'>('items')
+  const [move, setMove] = useState<{ open: boolean; item?: string; kind: 'in' | 'out' | 'adjustment' }>({ open: false, kind: 'in' })
+
+  useCreateParam(
+    useCallback((v: string) => {
+      if (v === 'article') return false
+      setMove({ open: true, kind: full ? 'in' : 'out' })
+    }, [full]),
   )
-  const [form, setForm] = useState({
-    farm: '',
-    name: '',
-    item_type: 'feed',
-    quantity: 0,
-    unit: 'kg',
-    alert_threshold: 0,
-  })
-  const [submitMessage, setSubmitMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
-  const [movementForm, setMovementForm] = useState({
-    stock_item: '',
-    movement_type: 'out' as 'in' | 'out',
-    quantity: 0,
-    date: '',
-    lot: '',
-    reason: '',
-  })
-  const [movementMessage, setMovementMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
-
-  const isLoading = loading || farms.loading
-  const hasError = error || farms.error
-
-  const filtered = useMemo(() => {
-    if (selectedFarm === 'all') return data
-    return data.filter((item) => item.farm === selectedFarm)
-  }, [data, selectedFarm])
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Stock</CardTitle>
-          <CardDescription>Chargement en cours...</CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
-
-  if (hasError) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Stock</CardTitle>
-          <CardDescription className="text-red-600">{hasError}</CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
+  const value = items.reduce((s, i) => s + Number(i.stock_value), 0)
+  const low = items.filter((i) => i.is_low)
+  const feedKg = items.filter((i) => i.category === 'feed' && i.unit === 'kg').reduce((s, i) => s + Number(i.quantity), 0)
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Stock</CardTitle>
-          <CardDescription>Aliments, médicaments, matériel, alertes.</CardDescription>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <label className="text-sm font-medium text-neutral-700" htmlFor="farm-filter-stock">
-              Filtrer par ferme
-            </label>
-            <select
-              id="farm-filter-stock"
-              className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-800 shadow-sm focus:border-brand-600 focus:outline-none"
-              value={selectedFarm}
-              onChange={(e) => setSelectedFarm(e.target.value)}
-            >
-              <option value="all">Toutes les fermes</option>
-              {farms.data.map((farm) => (
-                <option key={farm.id} value={farm.id}>
-                  {farm.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            className="grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4"
-            onSubmit={async (e) => {
-              e.preventDefault()
-              setSubmitMessage(null)
-              if (!form.farm) {
-                setSubmitMessage({ type: 'error', text: 'Sélectionnez une ferme' })
-                return
-              }
-              if (!form.name) {
-                setSubmitMessage({ type: 'error', text: 'Nom requis' })
-                return
-              }
-              const result = await createItem({
-                ...form,
-                quantity: Number(form.quantity),
-                alert_threshold: Number(form.alert_threshold),
-              })
-              if (result.success) {
-                setSubmitMessage({ type: 'success', text: 'Article ajouté' })
-                setForm((prev) => ({ ...prev, name: '', quantity: 0, alert_threshold: 0 }))
-              } else {
-                setSubmitMessage({ type: 'error', text: result.error })
-              }
-            }}
-          >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Ferme
-                <select
-                  value={form.farm}
-                  onChange={(e) => setForm((prev) => ({ ...prev, farm: e.target.value }))}
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
-                >
-                  <option value="">Sélectionner</option>
-                  {farms.data.map((farm) => (
-                    <option key={farm.id} value={farm.id}>
-                      {farm.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Nom
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Maïs"
-                  required
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Type
-                <select
-                  value={form.item_type}
-                  onChange={(e) => setForm((prev) => ({ ...prev, item_type: e.target.value }))}
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
-                >
-                  <option value="feed">Aliment</option>
-                  <option value="med">Médicament</option>
-                  <option value="other">Autre</option>
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Quantité
-                <Input
-                  type="number"
-                  value={form.quantity}
-                  onChange={(e) => setForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
-                  min={0}
-                  step={0.01}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Unité
-                <Input
-                  value={form.unit}
-                  onChange={(e) => setForm((prev) => ({ ...prev, unit: e.target.value }))}
-                  placeholder="kg"
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Seuil d'alerte
-                <Input
-                  type="number"
-                  value={form.alert_threshold}
-                  onChange={(e) => setForm((prev) => ({ ...prev, alert_threshold: Number(e.target.value) }))}
-                  min={0}
-                  step={0.01}
-                />
-              </label>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button type="submit" disabled={creating || farms.data.length === 0}>
-                {creating ? 'Ajout...' : 'Ajouter un article'}
-              </Button>
-              {submitMessage && (
-                <p className={submitMessage.type === 'error' ? 'text-sm text-red-600' : 'text-sm text-green-700'}>
-                  {submitMessage.text}
-                </p>
-              )}
-            </div>
-          </form>
-
-          {filtered.length === 0 && <p className="text-sm text-neutral-600">Aucun article.</p>}
-          {filtered.map((item) => (
-            <div key={item.id} className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-4 py-3 shadow-sm">
-              <div>
-                <p className="text-sm font-semibold text-neutral-900">{item.name}</p>
-                <p className="text-xs text-neutral-600">{item.quantity} {item.unit}</p>
-                <p className="text-xs text-neutral-600">Ferme: {farms.data.find((f) => f.id === item.farm)?.name ?? item.farm}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge variant={item.quantity <= item.alert_threshold ? 'danger' : 'info'}>
-                  {item.item_type}
-                </Badge>
-                {item.quantity <= item.alert_threshold && <Badge variant="warning">Seuil atteint</Badge>}
-              </div>
-            </div>
-          ))}
-
-          <form
-            className="grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4"
-            onSubmit={async (e) => {
-              e.preventDefault()
-              setMovementMessage(null)
-              if (!movementForm.stock_item) {
-                setMovementMessage({ type: 'error', text: 'Choisissez un article' })
-                return
-              }
-              if (!movementForm.date) {
-                setMovementMessage({ type: 'error', text: 'Date requise' })
-                return
-              }
-              const result = await createMovement({
-                ...movementForm,
-                quantity: Number(movementForm.quantity),
-                lot: movementForm.lot || undefined,
-              })
-              if (result.success) {
-                setMovementMessage({ type: 'success', text: 'Mouvement enregistré' })
-                setMovementForm((prev) => ({ ...prev, quantity: 0, reason: '' }))
-              } else {
-                setMovementMessage({ type: 'error', text: result.error })
-              }
-            }}
-          >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Article
-                <select
-                  value={movementForm.stock_item}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, stock_item: e.target.value }))}
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
-                >
-                  <option value="">Sélectionner</option>
-                  {filtered.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Type
-                <select
-                  value={movementForm.movement_type}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, movement_type: e.target.value as 'in' | 'out' }))}
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
-                >
-                  <option value="out">Sortie</option>
-                  <option value="in">Entrée</option>
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Quantité
-                <Input
-                  type="number"
-                  value={movementForm.quantity}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
-                  min={0}
-                  step={0.01}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Date
-                <Input
-                  type="date"
-                  value={movementForm.date}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, date: e.target.value }))}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800">
-                Lot (optionnel)
-                <select
-                  value={movementForm.lot}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, lot: e.target.value }))}
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
-                >
-                  <option value="">Aucun</option>
-                  {lots.data.map((lot) => (
-                    <option key={lot.id} value={lot.id}>
-                      {lot.code}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-neutral-800 md:col-span-3">
-                Motif (optionnel)
-                <Input
-                  value={movementForm.reason}
-                  onChange={(e) => setMovementForm((prev) => ({ ...prev, reason: e.target.value }))}
-                  placeholder="Distribution lot 12"
-                />
-              </label>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button type="submit" disabled={creatingMovement || filtered.length === 0}>
-                {creatingMovement ? 'Enregistrement...' : 'Ajouter un mouvement'}
-              </Button>
-              {movementMessage && (
-                <p className={movementMessage.type === 'error' ? 'text-sm text-red-600' : 'text-sm text-green-700'}>
-                  {movementMessage.text}
-                </p>
-              )}
-            </div>
-          </form>
-
-          {filtered.length > 0 && (
-            <div className="rounded-lg border border-neutral-200 bg-white">
-              <div className="border-b border-neutral-200 px-4 py-2 text-sm font-semibold text-neutral-800">Derniers mouvements</div>
-              <div className="divide-y divide-neutral-200">
-                {movements.length === 0 && <p className="px-4 py-2 text-sm text-neutral-600">Aucun mouvement.</p>}
-                {movements.slice(0, 15).map((mvt) => {
-                  const item = data.find((it) => it.id === mvt.stock_item)
-                  const lotLabel = mvt.lot ? lots.data.find((l) => l.id === mvt.lot)?.code || mvt.lot : ''
-                  return (
-                    <div key={mvt.id} className="grid gap-2 px-4 py-2 md:grid-cols-5 md:items-center">
-                      <div className="text-sm font-semibold text-neutral-900">{item?.name ?? mvt.stock_item}</div>
-                      <div className="text-xs text-neutral-600">{mvt.date}</div>
-                      <div className="text-xs text-neutral-600">
-                        {mvt.movement_type === 'in' ? '+' : '-'}{mvt.quantity}
-                        {item?.unit ? ` ${item.unit}` : ''}
-                      </div>
-                      <div className="text-xs text-neutral-600">{lotLabel}</div>
-                      <div className="text-xs text-neutral-700">{mvt.reason}</div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <>
+      <PageHeader
+        title="Stocks"
+        description="Aliments, produits vétérinaires et consommables — valorisés au coût moyen pondéré."
+        actions={can('worker') && <Button onClick={() => setMove({ open: true, kind: full ? 'in' : 'out' })}><PackagePlus /> Mouvement</Button>}
+      />
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Kpi label="Valeur du stock" icon={Boxes} value={finance ? moneyShort(value, currency) : '—'} loading={isLoading} />
+        <Kpi label="Articles suivis" icon={Package} value={items.length} loading={isLoading} />
+        <Kpi label="Sous le seuil" icon={TriangleAlert} value={low.length} hint={low.slice(0, 2).map((i) => i.name).join(', ')} loading={isLoading} />
+        <Kpi label="Aliments disponibles" icon={Package} value={num(feedKg / 1000, 1)} unit="t" loading={isLoading} />
+      </div>
+      <Segmented className="mb-4" value={tab} onChange={setTab} options={[{ value: 'items', label: 'Articles' }, { value: 'movements', label: 'Mouvements' }]} />
+      {tab === 'items' ? <Items onMove={(item, kind) => setMove({ open: true, item, kind })} /> : <Movements />}
+      <MovementForm open={move.open} onOpenChange={(open) => setMove((m) => ({ ...m, open }))} itemId={move.item} defaultKind={move.kind} />
+    </>
   )
 }
